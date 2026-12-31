@@ -97,11 +97,12 @@ class Moderation(commands.Cog):
             f"Banned **{member}** · Case `#{case['id']}`", ephemeral=True
         )
 
-        # Public box in the channel where the ban was issued, so everyone sees who and why.
+        # Public "Member Banned" notice in the channel where the ban was issued,
+        # laid out like Discord's own notice (white sidebar).
         channel = interaction.channel
         if channel is not None and hasattr(channel, "send"):
-            public = utils.case_embed(
-                case, utils.WHITE, title=f"Member Banned · Case #{case['id']}"
+            public = utils.ban_notice_embed(
+                member, timestamp=dt.datetime.fromisoformat(case["created_at"])
             )
             try:
                 await channel.send(embed=public)

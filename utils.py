@@ -175,6 +175,27 @@ class CaseStore:
 STORE = CaseStore(os.path.join(config.DATA_DIR, "cases.json"))
 
 
+def ban_notice_embed(
+    member: discord.abc.User, timestamp: dt.datetime | None = None
+) -> discord.Embed:
+    """Public ban notice laid out like Discord's own "Member Banned" box.
+
+    White sidebar (per the server's embed style), author line with the user's
+    avatar, mention + username as the text, big avatar on the right, and the
+    footer reads "ID: <id> • <time>" thanks to the embed timestamp.
+    """
+    avatar = member.display_avatar.url
+    embed = discord.Embed(
+        color=WHITE,
+        description=f"<@{member.id}> {member.name}",
+        timestamp=timestamp or dt.datetime.now(dt.timezone.utc),
+    )
+    embed.set_author(name="Member Banned", icon_url=avatar)
+    embed.set_thumbnail(url=avatar)
+    embed.set_footer(text=f"ID: {member.id}")
+    return embed
+
+
 def case_embed(
     case: dict, color: discord.Color, title: str | None = None
 ) -> discord.Embed:

@@ -118,7 +118,7 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 ### Moderation
 | Command | What it does |
 | --- | --- |
-| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public white embed in the channel showing who was banned, by whom, and the reason. |
+| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public white "Member Banned" notice in the channel styled like Discord's own (avatar, mention + username, `ID: … • time`). |
 | `/unban user [reason]` | Unban a user by ID. |
 | `/kick member [reason]` | Kick a member. |
 | `/timeout member duration [reason]` | Time out a member. Durations like `10m`, `1h`, `2d`, `1h30m` (max 28 days). |
