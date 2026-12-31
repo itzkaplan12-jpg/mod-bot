@@ -78,7 +78,12 @@ os.makedirs(DATA_DIR, exist_ok=True)
 def token() -> str:
     # Hosted deployments keep the token in the DISCORD_TOKEN environment
     # variable; running on your PC uses the token in config.json.
-    raw = str(os.environ.get("DISCORD_TOKEN") or CONFIG.get("token") or "").strip()
+    raw = str(
+        os.environ.get("DISCORD_TOKEN")
+        or os.environ.get("BOT_TOKEN")
+        or CONFIG.get("token")
+        or ""
+    ).strip()
     if not raw or "PASTE" in raw.upper():
         raise SystemExit(
             'No bot token. Set the DISCORD_TOKEN environment variable or paste '
