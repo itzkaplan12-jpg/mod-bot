@@ -7,6 +7,9 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
+# Hosted deployments (Wispbyte, etc.) don't have config.json in the repo; they
+# use the committed non-secret settings and get the token from DISCORD_TOKEN.
+SERVER_CONFIG_PATH = os.path.join(HERE, "deploy", "server-config.json")
 DATA_DIR = os.path.join(HERE, "data")
 
 DEFAULTS: dict = {
@@ -53,12 +56,13 @@ def _merge(base: dict, override: dict) -> dict:
 
 
 def load_config() -> dict:
-    if not os.path.isfile(CONFIG_PATH):
+    path = CONFIG_PATH if os.path.isfile(CONFIG_PATH) else SERVER_CONFIG_PATH
+    if not os.path.isfile(path):
         raise SystemExit(
             "config.json is missing. Copy config.example.json to config.json and fill it in."
         )
     try:
-        with open(CONFIG_PATH, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             raw = json.load(fh)
     except (OSError, json.JSONDecodeError) as exc:
         raise SystemExit(f"config.json could not be read: {exc}")

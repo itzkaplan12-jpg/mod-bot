@@ -82,6 +82,18 @@ The bot runs on a free Google Cloud `e2-micro` VM. Once set up, it starts on boo
 
 > **Before the 90-day free trial ends:** upgrade the billing account to a paid account (Billing → Activate/Upgrade). Google stops and deletes trial resources when the trial ends. On a paid billing account the `e2-micro` + 30 GB standard disk stays **$0/month** inside the Always Free limits (1 GB/month outbound from North America — text-only Discord traffic is far below that). Adding a budget alert under Billing → Budgets & alerts is a good safeguard.
 
+### No-card alternative: Wispbyte (free panel)
+
+If you don't want to use a card at all, Wispbyte can host the bot for free: no card, 512 MB RAM, 1 GB disk, Python supported. Tradeoffs: you must sign in to their panel once every two weeks or the server can stop, and it's a small company rather than Google.
+
+1. Sign up at https://wispbyte.com and create a server on the **Free** plan with the **Python** image.
+2. In Startup settings set the startup file/command to `bot.py` (`python bot.py`). Dependencies install from `requirements.txt`.
+3. Add an environment variable `DISCORD_TOKEN` = your bot token.
+4. In the GitHub Integration section connect `https://github.com/itzkaplan12-jpg/mod-bot` (branch `main`) and enable auto-update / deploy on push.
+5. Start the server — logs should show `Logged in as Kaplan's Market#7999`.
+
+There is no `config.json` in the repo; the bot automatically falls back to `deploy/server-config.json` and reads the token from `DISCORD_TOKEN`.
+
 ### How updates and config work on the server
 
 - Push to `main` on GitHub → within a minute the VM pulls the commit, installs `requirements.txt` if it changed, refreshes `config.json` and restarts the bot. Force an update right away with `sudo systemctl start modbot-update.service`.
