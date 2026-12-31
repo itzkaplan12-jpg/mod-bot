@@ -44,6 +44,32 @@ DEFAULTS: dict = {
 }
 
 
+def _load_dotenv(path: str) -> None:
+    """Load KEY=VALUE lines from a .env file into os.environ.
+
+    Host panels (like Wispbyte's Environment tab) store secrets in `.env`
+    rather than injecting them as real environment variables.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def _merge(base: dict, override: dict) -> dict:
     """Recursively fill in defaults without dropping user values."""
     out = dict(base)
@@ -71,6 +97,7 @@ def load_config() -> dict:
     return _merge(DEFAULTS, raw)
 
 
+_load_dotenv(os.path.join(HERE, ".env"))
 CONFIG = load_config()
 os.makedirs(DATA_DIR, exist_ok=True)
 
