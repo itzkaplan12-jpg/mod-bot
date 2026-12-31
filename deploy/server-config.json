@@ -1,0 +1,30 @@
+{
+  "token": "",
+  "owner_id": "1470094031772979301",
+  "guild_id": "1587773845090345163",
+  "mod_role_id": "1587774026829267115",
+  "log_channel_id": "",
+  "automod": {
+    "enabled": true,
+    "banned_words": [],
+    "block_invites": true,
+    "mass_mention_limit": 6,
+    "spam": {
+      "enabled": true,
+      "messages": 6,
+      "seconds": 5,
+      "timeout_seconds": 60
+    }
+  },
+  "welcome": {
+    "enabled": false,
+    "channel_id": "",
+    "message": "Welcome {user} to **{server}**! You're member #{count}."
+  },
+  "verification": {
+    "enabled": true,
+    "channel_id": "1587986749601357906",
+    "unverified_role_id": "1587775828022792192",
+    "verified_role_id": "1587775977629683723"
+  }
+}

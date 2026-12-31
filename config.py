@@ -1,0 +1,99 @@
+"""Loads config.json once; every cog reads settings through here."""
+
+from __future__ import annotations
+
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(HERE, "config.json")
+DATA_DIR = os.path.join(HERE, "data")
+
+DEFAULTS: dict = {
+    "token": "",
+    "owner_id": "",
+    "guild_id": "",
+    "mod_role_id": "",
+    "log_channel_id": "",
+    "automod": {
+        "enabled": True,
+        "banned_words": [],
+        "block_invites": True,
+        "mass_mention_limit": 6,
+        "spam": {
+            "enabled": True,
+            "messages": 6,
+            "seconds": 5,
+            "timeout_seconds": 60,
+        },
+    },
+    "welcome": {
+        "enabled": False,
+        "channel_id": "",
+        "message": "Welcome {user} to **{server}**! You're member #{count}.",
+    },
+    "verification": {
+        "enabled": True,
+        "channel_id": "",
+        "unverified_role_id": "",
+        "verified_role_id": "",
+    },
+}
+
+
+def _merge(base: dict, override: dict) -> dict:
+    """Recursively fill in defaults without dropping user values."""
+    out = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_config() -> dict:
+    if not os.path.isfile(CONFIG_PATH):
+        raise SystemExit(
+            "config.json is missing. Copy config.example.json to config.json and fill it in."
+        )
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"config.json could not be read: {exc}")
+    if not isinstance(raw, dict):
+        raise SystemExit("config.json must be a JSON object.")
+    return _merge(DEFAULTS, raw)
+
+
+CONFIG = load_config()
+os.makedirs(DATA_DIR, exist_ok=True)
+
+
+def token() -> str:
+    # Hosted deployments keep the token in the DISCORD_TOKEN environment
+    # variable; running on your PC uses the token in config.json.
+    raw = str(os.environ.get("DISCORD_TOKEN") or CONFIG.get("token") or "").strip()
+    if not raw or "PASTE" in raw.upper():
+        raise SystemExit(
+            'No bot token. Set the DISCORD_TOKEN environment variable or paste '
+            'your bot token into "token" in config.json.'
+        )
+    return raw
+
+
+def opt_id(*path: str) -> int | None:
+    """Read a numeric ID from config at the given nested keys. Empty -> None."""
+    node: object = CONFIG
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    raw = str(node or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        raise SystemExit(
+            f"config.json: {'.'.join(path)} must be a numeric ID, got {raw!r}"
+        )

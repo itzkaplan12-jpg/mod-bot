@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for Market bot updates every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit=modbot-update.service
+
+[Install]
+WantedBy=timers.target

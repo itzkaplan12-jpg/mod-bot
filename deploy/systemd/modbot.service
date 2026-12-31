@@ -1,0 +1,22 @@
+[Unit]
+Description=Kaplan's Market Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=modbot
+Group=modbot
+WorkingDirectory=/opt/modbot
+EnvironmentFile=/etc/modbot.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/modbot/.venv/bin/python /opt/modbot/bot.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

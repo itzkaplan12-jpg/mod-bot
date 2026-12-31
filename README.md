@@ -1,0 +1,207 @@
+# Mod Bot
+
+Slash-command moderation + utility bot for Discord, built with Python and discord.py.
+
+## Invite it to your server
+
+Open this link and pick your server:
+
+https://discord.com/oauth2/authorize?client_id=1587991604474413140&scope=bot+applications.commands&permissions=1099780156438
+
+That asks for: View Channels, Send Messages, Embed Links, Read Message History,
+Ban Members, Kick Members, Timeout Members, Manage Messages, Manage Roles,
+Manage Channels.
+
+After inviting it, drag the bot's role **above** any role it should be able to
+moderate or hand out (Server Settings → Roles).
+
+## Configure `config.json`
+
+| Key | What it is |
+| --- | --- |
+| `token` | Bot token (already filled in locally). Never share or commit this file. On the server the token comes from the `DISCORD_TOKEN` environment variable instead. |
+| `owner_id` | Your Discord user ID. Always allowed to run every command, never moderated. |
+| `guild_id` | Your server's ID. When set, slash commands sync **instantly** on startup. |
+| `mod_role_id` | **Kaplan** role ID (already filled in: `1587774026829267115`). Only members with this role can use any command, and they're exempt from AutoMod. |
+| `log_channel_id` | Channel ID where mod actions and AutoMod hits are logged. Leave empty to skip logging. |
+| `automod.banned_words` | Words/phrases AutoMod deletes. Whole-word, case-insensitive. |
+| `automod.block_invites` | Delete Discord invite links (default `true`). |
+| `automod.mass_mention_limit` | Delete messages pinging this many users/roles at once (`0` disables). `@everyone`/`@here` is always caught when this is > 0. |
+| `automod.spam` | Delete a burst of `messages` within `seconds`, then timeout for `timeout_seconds` (`0` = no timeout). |
+| `welcome` | Set `enabled` to `true` and fill `channel_id` to greet new members. Placeholders: `{user}`, `{name}`, `{server}`, `{count}`. |
+| `verification.enabled` | Turn the join → Unverified → ✅ → Verified flow on/off (default `true`). |
+| `verification.channel_id` | The `#verify-here` channel ID. |
+| `verification.unverified_role_id` | Role given automatically on join (`Unverified`). |
+| `verification.verified_role_id` | Role given when someone clicks ✅ (`Verified`). |
+
+### Getting IDs
+
+In Discord: Settings → Advanced → turn on **Developer Mode**. Then right-click
+a server / channel / role / user → **Copy ID**.
+
+Or just start the bot once — it prints your server's name and ID in the console
+(`Server: Your Server (id 123456789)`), then paste that into `guild_id`.
+
+## Run it on your PC
+
+Double-click `run.bat`, or from a terminal in this folder:
+
+```
+python bot.py
+```
+
+`config.json` supplies the token when running locally.
+
+## Host it free 24/7 (Google Cloud Always Free)
+
+The bot runs on a free Google Cloud `e2-micro` VM. Once set up, it starts on boot, restarts itself if it crashes, and checks GitHub every minute so pushing new code updates the bot automatically.
+
+### One-time setup
+
+1. **Create a Google Cloud account** at https://console.cloud.google.com/freetrial. A debit/credit card is required for identity checks (temporary hold of about $0–1, not a charge).
+2. **Create the VM** — open [Cloud Shell](https://console.cloud.google.com/) (terminal icon in the top-right toolbar) and run:
+
+   ```bash
+   gcloud services enable compute.googleapis.com
+   gcloud compute instances create modbot \
+     --zone=us-central1-a --machine-type=e2-micro \
+     --image-family=debian-12 --image-project=debian-cloud \
+     --boot-disk-type=pd-standard --boot-disk-size=30GB
+   ```
+
+3. **Connect to the VM** — in the console go to **Compute Engine → VM instances** and click **SSH** next to `modbot` (or run `gcloud compute ssh modbot --zone=us-central1-a` in Cloud Shell).
+4. **Install the bot** — in the VM's SSH terminal run:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/itzkaplan12-jpg/mod-bot/main/deploy/bootstrap.sh -o bootstrap.sh
+   sudo bash bootstrap.sh
+   ```
+
+   When prompted, paste the bot token (the `token` value from your local `config.json`; it's hidden while typing and stored only in `/etc/modbot.env` on the VM).
+5. **Check it's up** — run `journalctl -u modbot -n 20 --no-pager`; you should see `Logged in as Kaplan's Market#7999`.
+
+> **Before the 90-day free trial ends:** upgrade the billing account to a paid account (Billing → Activate/Upgrade). Google stops and deletes trial resources when the trial ends. On a paid billing account the `e2-micro` + 30 GB standard disk stays **$0/month** inside the Always Free limits (1 GB/month outbound from North America — text-only Discord traffic is far below that). Adding a budget alert under Billing → Budgets & alerts is a good safeguard.
+
+### How updates and config work on the server
+
+- Push to `main` on GitHub → within a minute the VM pulls the commit, installs `requirements.txt` if it changed, refreshes `config.json` and restarts the bot. Force an update right away with `sudo systemctl start modbot-update.service`.
+- Hosted settings live in `deploy/server-config.json` (same format as `config.json`, token left blank). Commit changes there; the VM copies it to `/opt/modbot/config.json` on every update. Your local `config.json` is only used when running on your PC.
+- The bot token is never in the repo. On the VM it lives in `/etc/modbot.env` (`DISCORD_TOKEN=...`); local runs use the token in `config.json`.
+- Useful commands on the VM:
+  - `journalctl -u modbot -f` — live bot logs
+  - `journalctl -u modbot-update -n 20 --no-pager` — update log
+  - `sudo systemctl restart modbot` — restart the bot
+  - `sudo nano /etc/modbot.env` — change the token, then restart
+- Mod cases persist in `/opt/modbot/data/cases.json` across updates.
+
+## Commands
+
+### Moderation
+| Command | What it does |
+| --- | --- |
+| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public white embed in the channel showing who was banned, by whom, and the reason. |
+| `/unban user [reason]` | Unban a user by ID. |
+| `/kick member [reason]` | Kick a member. |
+| `/timeout member duration [reason]` | Time out a member. Durations like `10m`, `1h`, `2d`, `1h30m` (max 28 days). |
+| `/untimeout member [reason]` | Remove a timeout. |
+| `/warn member reason` | Save a warning on the member's record (DMs them). |
+| `/warnings member` | List a member's warnings. |
+| `/delwarn case_id [reason]` | Delete a warning by case number. |
+| `/history member` | Show every mod case for a member. |
+| `/purge amount [member]` | Delete up to 1000 recent messages (or only one member's). |
+| `/slowmode seconds [channel] [reason]` | Set slowmode (0 turns it off). |
+| `/lock [channel] [reason]` | Stop `@everyone` from sending messages in a channel. |
+| `/unlock [channel] [reason]` | Undo `/lock`. |
+
+### Utility
+| Command | What it does |
+| --- | --- |
+| `/ping` | Bot latency. |
+| `/help` | List all commands in Discord. |
+| `/serverinfo` | Server details. |
+| `/userinfo [member]` | Member details, roles and warning count. |
+| `/avatar [member]` | Show a member's avatar with download links. |
+| `/role add member role` | Give a member a role. |
+| `/role remove member role` | Take a role from a member. |
+| `/invite` | Get the bot's invite link. |
+| `/verifypanel` | Post the white ✅ verification panel in the verify channel (Kaplan only). |
+
+### Verification flow
+
+1. A human joins → the bot automatically gives them **Unverified**.
+2. **Unverified** members only see `#verify-here`; every other channel and category denies them View Channel. New channels created later also get that deny automatically.
+3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan runs `/verifypanel` there to post the white embed: *"To verify and access the rest of the server press ✅"* with a ✅ button.
+4. When an Unverified member clicks ✅ the bot **adds Verified** and **removes Unverified**. They lose sight of `#verify-here` and gain access to the rest of the server as a Verified member.
+5. If `log_channel_id` is set, each verification is logged there.
+
+The ✅ button is persistent — it still works after the bot restarts.
+
+### Who can use it
+
+- **Only members with the Kaplan role** can use the bot. Everyone else gets
+  "Only members with the **Kaplan** role can use this." The server owner (you)
+  is also allowed as a safety net.
+- Role hierarchy is still enforced: a Kaplan member can't act on someone whose
+  highest role is at or above theirs (the owner bypasses this), and the bot
+  can't act on anyone at or above its own highest role. The configured owner and
+  the bot itself are never moderated.
+
+## AutoMod
+
+Runs on every message, no setup needed:
+
+- **Banned words** from `automod.banned_words` (whole-word, case-insensitive).
+- **Invite links** (`discord.gg/...`, `discord.com/invite/...`).
+- **Mass mentions** — at or above `mass_mention_limit` user/role pings, or any `@everyone`/`@here`.
+- **Spam** — `messages` messages within `seconds`, then removes them and applies a `timeout_seconds` timeout if possible.
+
+Violations are deleted, DMed to the author, logged to `log_channel_id`, and
+saved as an `automod` case (visible in `/history`). Only Kaplan members and the
+server owner are exempt.
+
+## Files
+
+```
+mod-bot/
+├─ bot.py            entry point, logging, command sync, error handler
+├─ config.py         reads config.json once
+├─ utils.py          durations, case store, hierarchy checks, mod-log helper
+├─ cogs/
+│  ├─ verification.py join auto-role, ✅ button, /verifypanel, channel hiding
+│  ├─ moderation.py  ban/kick/timeout/warn/purge/slowmode/lock
+│  ├─ automod.py     banned words, invites, mass mentions, spam
+│  ├─ welcome.py     optional join message
+│  └─ utility.py     ping/help/serverinfo/userinfo/avatar/role/invite
+├─ config.json       your local settings + token (keep private, not on GitHub)
+├─ config.example.json
+├─ deploy/
+│  ├─ server-config.json  settings for the hosted bot (no token)
+│  ├─ bootstrap.sh        one-time VM setup script
+│  ├─ update.sh           auto-update script (pull + restart)
+│  └─ systemd/            service + timer that keep the bot running
+├─ data/             created at runtime: cases.json (mod cases), bot.log
+├─ requirements.txt
+└─ run.bat
+```
+
+## Troubleshooting
+
+- **Slash commands don't show up** — set `guild_id` in `config.json` and restart;
+  without it Discord syncs globally, which can take up to an hour.
+- **Commands appear twice** — a global copy and a guild copy both exist. The bot
+  clears global copies on every startup when `guild_id` is set; press Ctrl+R in
+  Discord to refresh the client.
+- **"Discord refused"** — the bot's role is below the target's role, or it's
+  missing a permission in that channel. Move the bot's role higher.
+- **"Enable Message Content Intent"** — Developer Portal → your app → Bot →
+  turn on Message Content Intent and Server Members Intent → Save.
+- **"Discord rejected the bot token"** — the token was reset or copied wrong;
+  reset it in the Developer Portal and paste the new one into `config.json`.
+- Errors are written to `data/bot.log`.
+
+## After changing code
+
+On your PC: restart the bot. If you added or renamed a command, it re-syncs on startup
+(instant with `guild_id` set).
+
+Hosted bot: commit and push to `main` on GitHub. The VM picks the change up within a minute and restarts itself.

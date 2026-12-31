@@ -1,0 +1,30 @@
+{
+  "token": "PASTE_NEW_BOT_TOKEN_HERE",
+  "owner_id": "",
+  "guild_id": "",
+  "mod_role_id": "",
+  "log_channel_id": "",
+  "automod": {
+    "enabled": true,
+    "banned_words": [],
+    "block_invites": true,
+    "mass_mention_limit": 6,
+    "spam": {
+      "enabled": true,
+      "messages": 6,
+      "seconds": 5,
+      "timeout_seconds": 60
+    }
+  },
+  "welcome": {
+    "enabled": false,
+    "channel_id": "",
+    "message": "Welcome {user} to **{server}**! You're member #{count}."
+  },
+  "verification": {
+    "enabled": true,
+    "channel_id": "",
+    "unverified_role_id": "",
+    "verified_role_id": ""
+  }
+}
