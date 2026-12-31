@@ -52,9 +52,28 @@ python bot.py
 
 `config.json` supplies the token when running locally.
 
-## Host it free 24/7 (Google Cloud Always Free)
+## Current host: Wispbyte (free, no card)
 
-The bot runs on a free Google Cloud `e2-micro` VM. Once set up, it starts on boot, restarts itself if it crashes, and checks GitHub every minute so pushing new code updates the bot automatically.
+The bot currently runs 24/7 on Wispbyte: $0, no card, 512 MB RAM, 1 GB disk, Python 3.11. The only upkeep is signing in to https://wispbyte.com/client **once every 2 weeks** or the server stops (after 30 days it moves to storage — nothing is deleted, signing in restores it).
+
+### Setup (already done for this repo)
+
+1. Create a **Free** server with the **Python** image (ours is called "Market").
+2. Server → **General → GitHub**: Git Repo Address `https://github.com/itzkaplan12-jpg/mod-bot`, Git Branch `main`, **Auto Update** on. Click **Clone** on an empty server, **Pull** afterwards. The repo card reads `main · pulls on every start`.
+3. **Configuration → Startup**: leave the startup command as it is (it pulls the repo, installs `requirements.txt`, then runs `${PY_FILE}`). Docker image `Python 3.11`. Change **App.py file** (`PY_FILE`) from `main.py` to **`bot.py`**.
+4. **Configuration → Environment**: click **Create it** for `/.env`, add variable `DISCORD_TOKEN` with the bot token as its value, then **Save changes**. The bot loads `.env` automatically (`BOT_TOKEN` also works).
+5. **Logs** → **Start** (or Restart). Logs end with `Logged in as Kaplan's Market#7999`.
+
+### Updating and hosted settings
+
+- Push to `main` on GitHub, then press **Restart** in the Wispbyte panel. On startup it runs `git pull`, reinstalls `requirements.txt`, and starts the bot again.
+- There is no `config.json` in the repo; the hosted bot falls back to `deploy/server-config.json` (token blank). Change settings there, commit, and restart the server. The local `config.json` is only for running on your PC.
+- The token is never in the repo: it lives in the panel's `/.env` file on the server.
+- Mod cases live in `data/cases.json` on the server disk and survive restarts/updates.
+
+## Alternative host: Google Cloud Always Free (no check-ins)
+
+The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on boot, restarts itself if it crashes, and checks GitHub every minute so pushing new code updates the bot without touching a panel. A debit/credit card is required for identity checks only (temporary hold of about $0–1, not a charge).
 
 ### One-time setup
 
@@ -82,19 +101,7 @@ The bot runs on a free Google Cloud `e2-micro` VM. Once set up, it starts on boo
 
 > **Before the 90-day free trial ends:** upgrade the billing account to a paid account (Billing → Activate/Upgrade). Google stops and deletes trial resources when the trial ends. On a paid billing account the `e2-micro` + 30 GB standard disk stays **$0/month** inside the Always Free limits (1 GB/month outbound from North America — text-only Discord traffic is far below that). Adding a budget alert under Billing → Budgets & alerts is a good safeguard.
 
-### No-card alternative: Wispbyte (free panel)
-
-If you don't want to use a card at all, Wispbyte can host the bot for free: no card, 512 MB RAM, 1 GB disk, Python supported. Tradeoffs: you must sign in to their panel once every two weeks or the server can stop, and it's a small company rather than Google.
-
-1. Sign up at https://wispbyte.com and create a server on the **Free** plan with the **Python** image.
-2. In Startup settings set the startup file/command to `bot.py` (`python bot.py`). Dependencies install from `requirements.txt`.
-3. Add an environment variable `DISCORD_TOKEN` = your bot token.
-4. In the GitHub Integration section connect `https://github.com/itzkaplan12-jpg/mod-bot` (branch `main`) and enable auto-update / deploy on push.
-5. Start the server — logs should show `Logged in as Kaplan's Market#7999`.
-
-There is no `config.json` in the repo; the bot automatically falls back to `deploy/server-config.json` and reads the token from `DISCORD_TOKEN`.
-
-### How updates and config work on the server
+### How updates and config work on the VM
 
 - Push to `main` on GitHub → within a minute the VM pulls the commit, installs `requirements.txt` if it changed, refreshes `config.json` and restarts the bot. Force an update right away with `sudo systemctl start modbot-update.service`.
 - Hosted settings live in `deploy/server-config.json` (same format as `config.json`, token left blank). Commit changes there; the VM copies it to `/opt/modbot/config.json` on every update. Your local `config.json` is only used when running on your PC.
