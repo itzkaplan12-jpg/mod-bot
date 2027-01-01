@@ -19,10 +19,7 @@ BRAND = utils.BRAND
 PANEL_TITLE = "Verification"
 MIN_ACCOUNT_AGE_DAYS = 30
 MIN_ACCOUNT_AGE = dt.timedelta(days=MIN_ACCOUNT_AGE_DAYS)
-PANEL_TEXT = (
-    "To verify and access the rest of the server press ✅\n\n"
-    f"Your Discord account must be at least {MIN_ACCOUNT_AGE_DAYS} days old."
-)
+PANEL_TEXT = "Verify to access the rest of the server and channels."
 
 
 def panel_embed() -> discord.Embed:
