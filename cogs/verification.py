@@ -9,7 +9,7 @@ from discord.ext import commands
 import config
 import utils
 
-WHITE = utils.WHITE
+BRAND = utils.BRAND
 PANEL_TEXT = "To verify and access the rest of the server press ✅"
 
 
@@ -156,7 +156,7 @@ class Verification(commands.Cog):
             await utils.deny(interaction, f"Run this in <#{verify_channel_id}>.")
             return
 
-        embed = discord.Embed(title="Verification", description=PANEL_TEXT, color=WHITE)
+        embed = discord.Embed(title="Verification", description=PANEL_TEXT, color=BRAND)
         try:
             await interaction.channel.send(embed=embed, view=VerifyView())
         except discord.Forbidden:

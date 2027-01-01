@@ -15,13 +15,14 @@ import config
 
 logger = logging.getLogger("modbot.utils")
 
-# Every embed sidebar is white, no matter what kind of event it is.
-WHITE = discord.Color(0xFFFFFF)
-ACCENT = WHITE
-GOOD = WHITE
-WARN = WHITE
-BAD = WHITE
-NEUTRAL = WHITE
+# Every embed sidebar uses the brand orange from the logo (Bitcoin gold), no
+# matter what kind of event it is.
+BRAND = discord.Color(0xF7931A)
+ACCENT = BRAND
+GOOD = BRAND
+WARN = BRAND
+BAD = BRAND
+NEUTRAL = BRAND
 
 # ---------------------------------------------------------------- text
 
@@ -170,14 +171,14 @@ def ban_notice_embed(
 ) -> discord.Embed:
     """Public ban notice laid out like Discord's own "Member Banned" box.
 
-    White sidebar (per the server's embed style), author line with the user's
+    Brand orange sidebar (from the server logo), author line with the user's
     avatar, mention + username + reason as the text, big avatar on the right,
     and the footer reads "ID: <id> • <time>" thanks to the embed timestamp.
     """
     avatar = member.display_avatar.url
     reason_text = short(reason, 500) if reason else "No reason given"
     embed = discord.Embed(
-        color=WHITE,
+        color=BRAND,
         description=f"<@{member.id}> {member.name}\n**Reason:** {reason_text}",
         timestamp=timestamp or dt.datetime.now(dt.timezone.utc),
     )

@@ -185,7 +185,7 @@ def ban_dm_embed(guild_name: str, reason: str) -> discord.Embed:
         description=(
             f"**Reason:** {utils.short(reason, 500) or 'No reason given'}\n\n{APPEAL_PARAGRAPH}"
         ),
-        color=utils.WHITE,
+        color=utils.BRAND,
     )
 
 
@@ -197,7 +197,7 @@ def permanent_ban_embed(guild_name: str, reason: str) -> discord.Embed:
             f"**Reason:** {utils.short(reason, 500) or 'No reason given'}\n\n"
             f"{PERMANENT_PARAGRAPH}"
         ),
-        color=utils.WHITE,
+        color=utils.BRAND,
     )
 
 
@@ -205,7 +205,7 @@ def review_embed(appeal: dict) -> discord.Embed:
     """Embed posted in the private #appeals channel."""
     embed = discord.Embed(
         title=MODAL_TITLE,
-        color=utils.WHITE,
+        color=utils.BRAND,
         timestamp=dt.datetime.fromisoformat(appeal["created_at"]),
     )
     embed.description = (
@@ -271,7 +271,7 @@ async def note_dm_failed(guild: discord.Guild, user_id: int, username: str) -> N
             f"Couldn't DM <@{user_id}> ({username}) — their DMs are closed, so they "
             "didn't get the ban message or an Appeal button."
         ),
-        color=utils.WHITE,
+        color=utils.BRAND,
         timestamp=discord.utils.utcnow(),
     )
     try:

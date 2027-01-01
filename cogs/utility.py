@@ -149,7 +149,7 @@ class Utility(commands.Cog):
         member: discord.Member | None = None,
     ) -> None:
         target = member or interaction.user
-        embed = discord.Embed(title=f"{target}", color=utils.WHITE)
+        embed = discord.Embed(title=f"{target}", color=utils.BRAND)
         embed.set_thumbnail(url=target.display_avatar.url)
         embed.add_field(name="Display name", value=target.display_name, inline=True)
         embed.add_field(name="User ID", value=f"`{target.id}`", inline=True)
