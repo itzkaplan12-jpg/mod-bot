@@ -147,6 +147,7 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 | `/role add member role` | Give a member a role. |
 | `/role remove member role` | Take a role from a member. |
 | `/verifypanel` | Post the silver ✅ verification panel in the verify channel (Kaplan only). |
+| `/mmpanel` | Post the MM request panel with the **Request MM** button in `#req-mm` (Kaplan only). |
 
 ### Verification flow
 
@@ -157,6 +158,16 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 5. Each verification is posted in the private `#mod-history` channel.
 
 The ✅ button is persistent — it still works after the bot restarts. The startup panel check needs **Read Message History** and **Send Messages** in `#verify-here`.
+
+### Middleman (MM) tickets
+
+1. In `#req-mm` the bot posts an MM panel: *"All MMs are completely free of charge and tips are appreciated."* with a **Request MM** button. `/mmpanel` posts it manually, and on startup the bot keeps the panel in `#req-mm` updated automatically (if a channel named `req-mm` exists).
+2. Clicking **Request MM** opens a form with three questions: **Other user's name** (username, display name, @mention or user ID), **What is the sale/trade?**, and **How much are you tipping?**
+3. Submitting creates the private **MM Tickets** category (only you and the bot can see it) if needed, then creates a ticket channel inside it, e.g. `#mm-requester-otheruser`, with both users added.
+4. The bot posts a silver **MM Ticket** panel with the requester, other user, sale/trade and tip amount, and pings both users plus you: *"Hey @requester & @other, welcome! Please be patient for a response. @you"*. The requester gets a private link to the ticket.
+5. If the other user's name can't be found in the server, the ticket is still created with the typed name noted so you can add them manually.
+
+Needs **Manage Channels** (to create the category/ticket channels), plus **Send Messages**, **Embed Links**, and **Read Message History** in `#req-mm`.
 
 ### Ban appeals
 
@@ -220,6 +231,7 @@ mod-bot/
 ├─ updater.py        hosted self-update: checks GitHub, pulls, restarts in place
 ├─ cogs/
 │  ├─ verification.py join auto-role, ✅ button, /verifypanel, channel hiding
+│  ├─ mm.py          middleman panel, Request MM form, private MM ticket channels
 │  ├─ moderation.py  ban/kick/timeout/warn/purge/slowmode/lock
 │  ├─ automod.py     banned words, invites, mass mentions, spam
 │  ├─ welcome.py     optional join message

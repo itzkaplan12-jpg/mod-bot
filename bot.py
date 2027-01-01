@@ -21,7 +21,7 @@ import updater
 import utils
 
 LOG_PATH = os.path.join(config.DATA_DIR, "bot.log")
-COGS = ("verification", "moderation", "automod", "welcome", "utility")
+COGS = ("verification", "moderation", "automod", "welcome", "utility", "mm")
 
 logger = logging.getLogger("modbot")
 

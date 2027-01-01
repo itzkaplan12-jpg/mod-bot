@@ -83,6 +83,7 @@ class Utility(commands.Cog):
                     "`/avatar` · show a member's avatar",
                     "`/role add` `/role remove` · manage member roles",
                     "`/verifypanel` · post the ✅ verification panel in the verify channel",
+                    "`/mmpanel` · post the MM request panel in `#req-mm`",
                 ]
             ),
             inline=False,
@@ -110,6 +111,15 @@ class Utility(commands.Cog):
                 "Banned members get a DM with the reason and a blurple **Appeal** button. "
                 "Their answers land in the private **#appeals** channel with Accept / Deny "
                 "buttons. Accepting unbans them and DMs a fresh single-use invite link."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="🤝 Middleman (MM)",
+            value=(
+                "Members press **Request MM** in `#req-mm` and fill out a short form. "
+                "The bot opens a private ticket in **MM Tickets**, adds both users and "
+                "pings them plus the owner."
             ),
             inline=False,
         )
