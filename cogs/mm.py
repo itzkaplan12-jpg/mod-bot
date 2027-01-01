@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 
 import discord
@@ -17,6 +19,7 @@ logger = logging.getLogger("modbot.mm")
 BRAND = utils.BRAND
 MM_CATEGORY_NAME = "MM Tickets"
 MM_CATEGORY_KEY = "mm_category"
+TICKETS_PATH = os.path.join(config.DATA_DIR, "mm_tickets.json")
 PANEL_TITLE = "Middleman Requests"
 PANEL_TEXT = (
     "All MMs are completely free of charge and tips are appreciated.\n\n"
@@ -47,6 +50,57 @@ _MENTION_RE = re.compile(r"<@!?(\d+)>")
 
 def panel_embed() -> discord.Embed:
     return discord.Embed(title=PANEL_TITLE, description=PANEL_TEXT, color=BRAND)
+
+
+def _load_tickets() -> dict:
+    try:
+        with open(TICKETS_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_tickets(tickets: dict) -> None:
+    tmp = TICKETS_PATH + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(TICKETS_PATH), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(tickets, fh, indent=2)
+        os.replace(tmp, TICKETS_PATH)
+    except OSError:
+        logger.warning("Could not save MM ticket data")
+
+
+def requester_open_ticket(
+    guild: discord.Guild, requester_id: int
+) -> tuple[discord.TextChannel | None, dict]:
+    """Return the requester's open ticket channel (if any) and pruned ticket data.
+
+    A ticket counts as open while its channel still exists; deleting the ticket
+    channel frees the requester to open a new one. Only the requester is limited
+    — someone can still be the other user in other people's tickets.
+    """
+    tickets = _load_tickets()
+    pruned: dict = {}
+    changed = False
+    for channel_id, info in tickets.items():
+        try:
+            cid = int(channel_id)
+        except (TypeError, ValueError):
+            changed = True
+            continue
+        channel = guild.get_channel(cid)
+        if channel is None:
+            changed = True  # channel was deleted -> ticket is closed
+            continue
+        pruned[str(cid)] = info
+    if changed:
+        _save_tickets(pruned)
+    for channel_id, info in pruned.items():
+        if str(info.get("requester_id")) == str(requester_id):
+            return guild.get_channel(int(channel_id)), pruned
+    return None, pruned
 
 
 def _normalize_channel_name(name: str) -> str:
@@ -317,6 +371,15 @@ class MMRequestModal(discord.ui.Modal, title="Request a Middleman"):
             )
             return
 
+        existing, tickets = requester_open_ticket(guild, user.id)
+        if existing is not None:
+            await utils.deny(
+                interaction,
+                f"You already have an MM ticket open: {existing.mention}. "
+                "You can only open one ticket at a time — wait for it to finish.",
+            )
+            return
+
         await interaction.response.defer(ephemeral=True, thinking=True)
 
         other = resolve_member(guild, other_name)
@@ -379,6 +442,13 @@ class MMRequestModal(discord.ui.Modal, title="Request a Middleman"):
             await channel.send(content=content, embed=embed)
         except discord.HTTPException:
             logger.warning("Could not post the MM ticket panel in #%s", channel_name)
+
+        tickets[str(channel.id)] = {
+            "requester_id": user.id,
+            "other_id": other.id if other is not None else None,
+            "created_at": discord.utils.utcnow().isoformat(),
+        }
+        _save_tickets(tickets)
 
         note = ""
         if other is None:

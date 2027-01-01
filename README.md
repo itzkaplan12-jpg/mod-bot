@@ -166,6 +166,7 @@ The ✅ button is persistent — it still works after the bot restarts. The star
 3. Submitting creates the private **MM Tickets** category (only you and the bot can see it) if needed, then creates a ticket channel inside it, e.g. `#mm-requester-otheruser`, with both users added.
 4. The bot posts a silver **MM Ticket** panel with the requester, other user, sale/trade and tip amount, and pings both users plus you: *"Hey @requester & @other, welcome! Please be patient for a response. @you"*. The requester gets a private link to the ticket.
 5. If the other user's name can't be found in the server, the ticket is still created with the typed name noted so you can add them manually.
+6. **One open ticket per requester:** someone who already has an open MM ticket can't open another one (the bot replies with a link to their existing ticket). They can still be the *other user* in other people's tickets. Deleting the ticket channel closes it and lets the requester open a new one.
 
 Needs **Manage Channels** (to create the category/ticket channels), plus **Send Messages**, **Embed Links**, and **Read Message History** in `#req-mm`.
 

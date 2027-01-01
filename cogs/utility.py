@@ -119,7 +119,7 @@ class Utility(commands.Cog):
             value=(
                 "Members press **Request MM** in `#req-mm` and fill out a short form. "
                 "The bot opens a private ticket in **MM Tickets**, adds both users and "
-                "pings them plus the owner."
+                "pings them plus the owner. Each person can only open one ticket at a time."
             ),
             inline=False,
         )
