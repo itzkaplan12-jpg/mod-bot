@@ -66,7 +66,7 @@ The bot currently runs 24/7 on Wispbyte: $0, no card, 512 MB RAM, 1 GB disk, Pyt
 
 ### Updating and hosted settings
 
-- Push to `main` on GitHub, then press **Restart** in the Wispbyte panel. On startup it runs `git pull`, reinstalls `requirements.txt`, and starts the bot again.
+- Push to `main` on GitHub — the running bot checks GitHub every 2 minutes, pulls the new code, installs `requirements.txt` if it changed, and restarts itself in place. No panel Restart needed (pressing **Restart** in the panel still works and pulls on startup too). This self-update only runs on the host (no local `config.json`); local runs on your PC are never auto-updated.
 - There is no `config.json` in the repo; the hosted bot falls back to `deploy/server-config.json` (token blank). Change settings there, commit, and restart the server. The local `config.json` is only for running on your PC.
 - The token is never in the repo: it lives in the panel's `/.env` file on the server.
 - Mod cases live in `data/cases.json` on the server disk and survive restarts/updates.
@@ -185,6 +185,7 @@ mod-bot/
 ├─ bot.py            entry point, logging, command sync, error handler
 ├─ config.py         reads config.json once
 ├─ utils.py          durations, case store, hierarchy checks, mod-log helper
+├─ updater.py        hosted self-update: checks GitHub, pulls, restarts in place
 ├─ cogs/
 │  ├─ verification.py join auto-role, ✅ button, /verifypanel, channel hiding
 │  ├─ moderation.py  ban/kick/timeout/warn/purge/slowmode/lock

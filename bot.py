@@ -16,6 +16,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
+import updater
 import utils
 
 LOG_PATH = os.path.join(config.DATA_DIR, "bot.log")
@@ -93,6 +94,7 @@ class ModBot(commands.Bot):
                 'Tip: paste your server id into "guild_id" in config.json so '
                 "commands sync instantly."
             )
+        updater.start()
 
 
 bot = ModBot()

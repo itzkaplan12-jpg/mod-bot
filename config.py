@@ -11,6 +11,8 @@ CONFIG_PATH = os.path.join(HERE, "config.json")
 # use the committed non-secret settings and get the token from DISCORD_TOKEN.
 SERVER_CONFIG_PATH = os.path.join(HERE, "deploy", "server-config.json")
 DATA_DIR = os.path.join(HERE, "data")
+# True when there is no local config.json (i.e. running on a host panel).
+HOSTED = not os.path.isfile(CONFIG_PATH)
 
 DEFAULTS: dict = {
     "token": "",
