@@ -177,7 +177,7 @@ class Moderation(commands.Cog):
         await interaction.followup.send(f"Banned **{member}**", ephemeral=True)
 
         # Public "Member Banned" notice in the channel where the ban was issued,
-        # laid out like Discord's own notice (brand orange sidebar) with the reason shown.
+        # laid out like Discord's own notice (brand silver sidebar) with the reason shown.
         channel = interaction.channel
         if channel is not None and hasattr(channel, "send"):
             public = utils.ban_notice_embed(

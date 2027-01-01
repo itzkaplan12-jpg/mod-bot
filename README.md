@@ -124,7 +124,7 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 ### Moderation
 | Command | What it does |
 | --- | --- |
-| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public orange "Member Banned" notice in the channel styled like Discord's own (avatar, mention + username, **Reason:** line, `ID: … • time`), then DMs them the ban reason with an **Appeal** button (or a final no-appeal notice if they already won an appeal once). No case numbers are shown. |
+| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public silver "Member Banned" notice in the channel styled like Discord's own (avatar, mention + username, **Reason:** line, `ID: … • time`), then DMs them the ban reason with an **Appeal** button (or a final no-appeal notice if they already won an appeal once). No case numbers are shown. |
 | `/unban user [reason]` | Unban a user by ID. |
 | `/kick member [reason]` | Kick a member. |
 | `/timeout member duration [reason]` | Time out a member. Durations like `10m`, `1h`, `2d`, `1h30m` (max 28 days). |
@@ -146,13 +146,13 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 | `/avatar [member]` | Show a member's avatar with download links. |
 | `/role add member role` | Give a member a role. |
 | `/role remove member role` | Take a role from a member. |
-| `/verifypanel` | Post the orange ✅ verification panel in the verify channel (Kaplan only). |
+| `/verifypanel` | Post the silver ✅ verification panel in the verify channel (Kaplan only). |
 
 ### Verification flow
 
 1. A human joins → the bot automatically gives them **Unverified**.
 2. **Unverified** members only see `#verify-here`; every other channel and category denies them View Channel. New channels created later also get that deny automatically.
-3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan runs `/verifypanel` there to post the orange embed: *"To verify and access the rest of the server press ✅"* with a ✅ button.
+3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan runs `/verifypanel` there to post the silver embed: *"To verify and access the rest of the server press ✅"* with a ✅ button.
 4. When an Unverified member clicks ✅ the bot **adds Verified** and **removes Unverified**. They lose sight of `#verify-here` and gain access to the rest of the server as a Verified member.
 5. Each verification is posted in the private `#mod-history` channel.
 
@@ -160,7 +160,7 @@ The ✅ button is persistent — it still works after the bot restarts.
 
 ### Ban appeals
 
-1. `/ban` DMs the banned member an orange embed: *"You were banned from Kaplan's Market"*, the reason, and a blurple **Appeal** button.
+1. `/ban` DMs the banned member a silver embed: *"You were banned from Kaplan's Market"*, the reason, and a blurple **Appeal** button.
 2. Clicking **Appeal** opens a **Ban Appeal** form with three required questions (each answer needs at least 10 characters): *Why should we unban you?*, *Rule acknowledgment*, *Final-chance warning*.
 3. The answers are posted in the private **`#appeals`** channel (only you and the bot can see it) with a green **Accept** and red **Deny** button. The member's Appeal button turns grey ("Appeal submitted") and they can only appeal that ban once.
 4. **Accept** → the bot unbans them, creates a **fresh single-use invite that expires after 24 hours** (preferring `#verify-here`, so they can see it as Unverified), and DMs:

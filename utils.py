@@ -15,9 +15,9 @@ import config
 
 logger = logging.getLogger("modbot.utils")
 
-# Every embed sidebar uses the brand orange from the logo (Bitcoin gold), no
-# matter what kind of event it is.
-BRAND = discord.Color(0xF7931A)
+# Every embed sidebar uses the brand silver from the logo (MARKET text/Litecoin),
+# no matter what kind of event it is.
+BRAND = discord.Color(0xAEB6C2)
 ACCENT = BRAND
 GOOD = BRAND
 WARN = BRAND
@@ -171,7 +171,7 @@ def ban_notice_embed(
 ) -> discord.Embed:
     """Public ban notice laid out like Discord's own "Member Banned" box.
 
-    Brand orange sidebar (from the server logo), author line with the user's
+    Brand silver sidebar (from the server logo), author line with the user's
     avatar, mention + username + reason as the text, big avatar on the right,
     and the footer reads "ID: <id> • <time>" thanks to the embed timestamp.
     """
