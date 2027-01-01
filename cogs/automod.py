@@ -63,7 +63,7 @@ class AutoMod(commands.Cog):
         if not self.cfg.get("enabled", True):
             return
         guild = message.guild
-        if guild is None or message.author.bot:
+        if guild is None or message.author.bot or not utils.is_home_guild(guild):
             return
         member = message.author
         if not isinstance(member, discord.Member) or self._is_exempt(member):

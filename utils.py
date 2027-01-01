@@ -23,21 +23,6 @@ WARN = WHITE
 BAD = WHITE
 NEUTRAL = WHITE
 
-# Permissions the invite link (/invite) asks for.
-BOT_PERMISSIONS = (
-    "view_channel",
-    "send_messages",
-    "embed_links",
-    "read_message_history",
-    "ban_members",
-    "kick_members",
-    "moderate_members",
-    "manage_messages",
-    "manage_roles",
-    "manage_channels",
-)
-
-
 # ---------------------------------------------------------------- text
 
 def short(text: str, limit: int = 120) -> str:
@@ -256,6 +241,14 @@ def has_access(member: discord.Member) -> bool:
     return is_owner(member.id) or has_mod_role(member)
 
 
+def is_home_guild(guild: discord.Guild | None) -> bool:
+    """True only in the server configured as guild_id (private bot)."""
+    if guild is None:
+        return False
+    home = config.opt_id("guild_id")
+    return home is None or guild.id == home
+
+
 async def deny_no_access(interaction: discord.Interaction) -> None:
     """Tell someone without the staff role that the bot is restricted."""
     role_name = "staff"
@@ -295,6 +288,10 @@ def hierarchy_problem(
 # ---------------------------------------------------------------- logging
 
 CHANNELS_PATH = os.path.join(config.DATA_DIR, "channels.json")
+PRIVATE_CATEGORY_KEY = "private_category"
+PRIVATE_CATEGORY_NAME = "Kaplan"
+BOT_NICKNAME = "Kaplan"
+BOT_ROLE_NAME = "Kaplan Bot"
 
 
 def _load_channel_ids() -> dict:
@@ -316,26 +313,7 @@ def _save_channel_ids(data: dict) -> None:
         logger.warning("Could not save channel IDs")
 
 
-async def ensure_private_channel(
-    guild: discord.Guild, key: str, name: str
-) -> discord.TextChannel | None:
-    """Get or create a text channel only the owner and the bot can see.
-
-    Channel IDs are remembered in data/channels.json, so renaming the channel
-    keeps working and the tracked repo config never changes at runtime.
-    """
-    ids = _load_channel_ids()
-    saved = ids.get(key)
-    if isinstance(saved, int) or (isinstance(saved, str) and saved.isdigit()):
-        channel = guild.get_channel(int(saved))
-        if isinstance(channel, discord.TextChannel):
-            return channel
-
-    bot_member = guild.me
-    if bot_member is None:
-        return None
-
-    existing = discord.utils.get(guild.text_channels, name=name)
+async def _get_owner(guild: discord.Guild) -> discord.Member | None:
     owner_id = config.opt_id("owner_id") or guild.owner_id
     owner = guild.get_member(owner_id)
     if owner is None:
@@ -343,43 +321,186 @@ async def ensure_private_channel(
             owner = await guild.fetch_member(owner_id)
         except discord.HTTPException:
             owner = None
+    return owner
 
-    overwrites: dict = {
-        guild.default_role: discord.PermissionOverwrite(view_channel=False),
-        bot_member: discord.PermissionOverwrite(
-            view_channel=True,
-            send_messages=True,
-            embed_links=True,
-            attach_files=True,
-            read_message_history=True,
-        ),
-    }
+
+def _private_overwrites(
+    guild: discord.Guild, bot_member: discord.Member, owner: discord.Member | None
+) -> dict:
+    """@everyone hidden; only the owner and the bot may view and use the channel."""
+    allow = dict(
+        view_channel=True,
+        send_messages=True,
+        embed_links=True,
+        attach_files=True,
+        read_message_history=True,
+    )
+    overwrites: dict = {guild.default_role: discord.PermissionOverwrite(view_channel=False)}
+    overwrites[bot_member] = discord.PermissionOverwrite(**allow)
     if owner is not None:
-        overwrites[owner] = discord.PermissionOverwrite(
-            view_channel=True,
-            send_messages=True,
-            embed_links=True,
-            attach_files=True,
-            read_message_history=True,
-        )
+        overwrites[owner] = discord.PermissionOverwrite(**allow)
+    return overwrites
 
-    if existing is not None:
-        channel = existing
+
+def _overwrites_match(current: dict, expected: dict) -> bool:
+    if set(current) != set(expected):
+        return False
+    return all(
+        current[target].pair() == wanted.pair() for target, wanted in expected.items()
+    )
+
+
+async def ensure_private_category(
+    guild: discord.Guild, *, sync: bool = False
+) -> discord.CategoryChannel | None:
+    """Get or create the private "Kaplan" category, kept below all other categories.
+
+    sync=True (startup) also fixes the permissions/location if someone changed
+    them; sync=False is the cheap lookup used before every history post.
+    """
+    ids = _load_channel_ids()
+    saved = ids.get(PRIVATE_CATEGORY_KEY)
+    category = None
+    if isinstance(saved, int) or (isinstance(saved, str) and saved.isdigit()):
+        found = guild.get_channel(int(saved))
+        if isinstance(found, discord.CategoryChannel):
+            category = found
+    if category is not None and not sync:
+        return category
+
+    bot_member = guild.me
+    if bot_member is None:
+        return None
+    if category is None:
+        category = next(
+            (c for c in guild.categories if c.name.lower() == PRIVATE_CATEGORY_NAME.lower()),
+            None,
+        )
+    owner = await _get_owner(guild)
+    overwrites = _private_overwrites(guild, bot_member, owner)
+
+    if category is None:
+        others = [c.position for c in guild.categories]
+        position = (max(others) + 1) if others else 0
         try:
-            await channel.edit(
+            category = await guild.create_category(
+                PRIVATE_CATEGORY_NAME,
                 overwrites=overwrites,
-                reason=f"Keep #{name} private to the owner and the bot",
-            )
-        except discord.HTTPException:
-            logger.warning("Could not update permissions on #%s", name)
-    else:
-        try:
-            channel = await guild.create_text_channel(
-                name, overwrites=overwrites, reason="Private owner + bot channel"
+                position=position,
+                reason="Private category for the owner and the bot",
             )
         except discord.HTTPException as exc:
-            logger.warning("Could not create private #%s: %s", name, exc)
+            logger.warning("Could not create the private category: %s", exc)
             return None
+    else:
+        others = [c.position for c in guild.categories if c.id != category.id]
+        move_to = (
+            max(others) + 1 if others and category.position <= max(others) else None
+        )
+        edit_kwargs: dict = {}
+        if owner is None:
+            # Don't strip the owner's existing access just because their member
+            # object couldn't be resolved this time.
+            logger.warning(
+                "Could not resolve the owner; leaving %s category permissions unchanged",
+                PRIVATE_CATEGORY_NAME,
+            )
+        elif not _overwrites_match(category.overwrites, overwrites):
+            edit_kwargs["overwrites"] = overwrites
+        if move_to is not None:
+            edit_kwargs["position"] = move_to
+        if edit_kwargs:
+            try:
+                await category.edit(
+                    reason="Keep the Kaplan category private and below the other categories",
+                    **edit_kwargs,
+                )
+            except discord.HTTPException:
+                logger.warning("Could not update the private category %s", PRIVATE_CATEGORY_NAME)
+
+    ids[PRIVATE_CATEGORY_KEY] = category.id
+    _save_channel_ids(ids)
+    return category
+
+
+async def ensure_private_channel(
+    guild: discord.Guild,
+    key: str,
+    name: str,
+    *,
+    category: discord.CategoryChannel | None = None,
+) -> discord.TextChannel | None:
+    """Get or create a text channel only the owner and the bot can see.
+
+    With a category, the channel is kept inside it and inherits the category's
+    private permissions; without one it gets its own private overwrites.
+    Channel IDs are remembered in data/channels.json, so renaming the channel
+    keeps working and the tracked repo config never changes at runtime.
+    """
+    ids = _load_channel_ids()
+    channel = None
+    saved = ids.get(key)
+    if isinstance(saved, int) or (isinstance(saved, str) and saved.isdigit()):
+        found = guild.get_channel(int(saved))
+        if isinstance(found, discord.TextChannel):
+            channel = found
+    if channel is None:
+        channel = discord.utils.get(guild.text_channels, name=name)
+
+    bot_member = guild.me
+    if bot_member is None:
+        return channel
+
+    if category is not None:
+        if channel is None:
+            try:
+                channel = await guild.create_text_channel(
+                    name,
+                    category=category,
+                    reason="Private owner + bot channel",
+                )
+            except discord.HTTPException as exc:
+                logger.warning("Could not create private #%s: %s", name, exc)
+                return None
+        else:
+            edit_kwargs: dict = {}
+            if channel.category_id != category.id:
+                edit_kwargs["category"] = category
+            if channel.overwrites:
+                # Drop old channel-specific overwrites so it inherits the
+                # private category's permissions instead.
+                edit_kwargs["overwrites"] = {}
+            if edit_kwargs:
+                try:
+                    await channel.edit(
+                        reason=f"Move #{name} into the private {category.name} category",
+                        **edit_kwargs,
+                    )
+                except discord.HTTPException:
+                    logger.warning("Could not move #%s into the private category", name)
+    else:
+        owner = await _get_owner(guild)
+        expected = _private_overwrites(guild, bot_member, owner)
+        if channel is None:
+            try:
+                channel = await guild.create_text_channel(
+                    name, overwrites=expected, reason="Private owner + bot channel"
+                )
+            except discord.HTTPException as exc:
+                logger.warning("Could not create private #%s: %s", name, exc)
+                return None
+        elif owner is None:
+            logger.warning(
+                "Could not resolve the owner; leaving #%s permissions unchanged", name
+            )
+        elif not _overwrites_match(channel.overwrites, expected):
+            try:
+                await channel.edit(
+                    overwrites=expected,
+                    reason=f"Keep #{name} private to the owner and the bot",
+                )
+            except discord.HTTPException:
+                logger.warning("Could not update permissions on #%s", name)
 
     ids[key] = channel.id
     _save_channel_ids(ids)
@@ -387,11 +508,40 @@ async def ensure_private_channel(
 
 
 async def send_log(guild: discord.Guild, embed: discord.Embed) -> None:
-    """Post an embed to the private #mod-history channel."""
-    channel = await ensure_private_channel(guild, "mod-history", "mod-history")
+    """Post an embed to the private #mod-history channel (inside the Kaplan category)."""
+    category = await ensure_private_category(guild)
+    channel = await ensure_private_channel(
+        guild, "mod-history", "mod-history", category=category
+    )
     if channel is None:
         return
     try:
         await channel.send(embed=embed)
     except discord.HTTPException:
         logger.warning("Could not post to #mod-history")
+
+
+async def ensure_bot_branding(guild: discord.Guild) -> None:
+    """Show the bot as "Kaplan" in this server and name its own role "Kaplan Bot"."""
+    me = guild.me
+    if me is None:
+        return
+    if getattr(me, "nick", None) != BOT_NICKNAME:
+        try:
+            await me.edit(nick=BOT_NICKNAME, reason="Private staff bot branding")
+        except discord.HTTPException as exc:
+            logger.warning("Could not set my server nickname to %s: %s", BOT_NICKNAME, exc)
+    role = next(
+        (r for r in me.roles if r.is_bot_managed() and r.tags and r.tags.bot_id == me.id),
+        None,
+    )
+    if role is not None and role.name != BOT_ROLE_NAME:
+        try:
+            await role.edit(name=BOT_ROLE_NAME, reason="Private staff bot branding")
+        except discord.HTTPException as exc:
+            logger.warning(
+                "Could not rename my role to %s (Discord may block a bot from editing "
+                "its own role — rename it by hand in Server Settings → Roles): %s",
+                BOT_ROLE_NAME,
+                exc,
+            )

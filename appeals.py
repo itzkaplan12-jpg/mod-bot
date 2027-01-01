@@ -259,7 +259,10 @@ async def send_ban_dm(
 
 async def note_dm_failed(guild: discord.Guild, user_id: int, username: str) -> None:
     """Tell the owner in #appeals that a banned member couldn't be DM'd."""
-    channel = await utils.ensure_private_channel(guild, "appeals", "appeals")
+    category = await utils.ensure_private_category(guild)
+    channel = await utils.ensure_private_channel(
+        guild, "appeals", "appeals", category=category
+    )
     if channel is None:
         return
     embed = discord.Embed(
@@ -275,6 +278,62 @@ async def note_dm_failed(guild: discord.Guild, user_id: int, username: str) -> N
         await channel.send(embed=embed)
     except discord.HTTPException:
         pass
+
+
+INVITE_MAX_AGE = 24 * 60 * 60  # 24 hours
+INVITE_MAX_USES = 1  # single-use, so the link can't be shared/reused
+
+
+async def create_rejoin_invite(guild: discord.Guild) -> discord.Invite | None:
+    """Fresh single-use 24h invite for an accepted appeal.
+
+    Prefers the verify channel, then the system channel, then the first channel
+    that both the rejoining member (Unverified, or @everyone) and the bot can
+    see. Needs the bot's **Create Invite** permission; returns None if it can't.
+    """
+    me = guild.me
+    if me is None:
+        return None
+    # The person rejoins as Unverified (when verification is on), so the invite
+    # should land on a channel that role can see.
+    verification_on = bool(config.CONFIG.get("verification", {}).get("enabled", True))
+    unverified_id = (
+        config.opt_id("verification", "unverified_role_id") if verification_on else None
+    )
+    unverified = guild.get_role(unverified_id) if unverified_id else None
+    rejoining_role = unverified or guild.default_role
+
+    candidates: list[discord.TextChannel] = []
+    # Prefer the verify channel: a rejoin invite lands on a channel the new
+    # member (who starts as Unverified again) can actually see.
+    verify_id = config.opt_id("verification", "channel_id")
+    verify_channel = guild.get_channel(verify_id) if verify_id else None
+    if isinstance(verify_channel, discord.TextChannel):
+        candidates.append(verify_channel)
+    system = guild.system_channel
+    if isinstance(system, discord.TextChannel):
+        candidates.append(system)
+    candidates.extend(sorted(guild.text_channels, key=lambda c: c.position))
+    seen: set[int] = set()
+    for channel in candidates:
+        if channel.id in seen:
+            continue
+        seen.add(channel.id)
+        perms = channel.permissions_for(me)
+        if not perms.create_instant_invite or not perms.view_channel:
+            continue
+        if not channel.permissions_for(rejoining_role).view_channel:
+            continue  # private/staff channel — not a useful place to send them
+        try:
+            return await channel.create_invite(
+                max_age=INVITE_MAX_AGE,
+                max_uses=INVITE_MAX_USES,
+                unique=True,
+                reason="Ban appeal accepted — rejoin link",
+            )
+        except discord.HTTPException:
+            continue
+    return None
 
 
 # ---------------------------------------------------------------- UI
@@ -427,11 +486,13 @@ class BanAppealModal(discord.ui.Modal, title=MODAL_TITLE):
         guild = client.get_guild(config.opt_id("guild_id") or 0)
         if guild is None:
             guild = client.guilds[0] if client.guilds else None
-        channel = (
-            await utils.ensure_private_channel(guild, "appeals", "appeals")
-            if guild is not None
-            else None
-        )
+        if guild is not None:
+            category = await utils.ensure_private_category(guild)
+            channel = await utils.ensure_private_channel(
+                guild, "appeals", "appeals", category=category
+            )
+        else:
+            channel = None
         if channel is None:
             logger.error("Appeals channel is unavailable; cannot accept appeal")
             await interaction.response.send_message(
@@ -522,6 +583,9 @@ async def _review(interaction: discord.Interaction, appeal_id: int, *, accept: b
     if guild is None or not isinstance(member, discord.Member):
         await utils.deny(interaction, "This only works inside the server.")
         return
+    if not utils.is_home_guild(guild):
+        await utils.deny(interaction, "This bot is private and only works in its own server.")
+        return
     if not utils.has_access(member):
         await utils.deny_no_access(interaction)
         return
@@ -535,6 +599,7 @@ async def _review(interaction: discord.Interaction, appeal_id: int, *, accept: b
         return
 
     notes: list[str] = []
+    invite: discord.Invite | None = None
     if accept:
         try:
             await guild.unban(
@@ -549,6 +614,12 @@ async def _review(interaction: discord.Interaction, appeal_id: int, *, accept: b
                 "Discord refused the unban — check my **Ban Members** permission and role position.",
             )
             return
+        invite = await create_rejoin_invite(guild)
+        if invite is None:
+            notes.append(
+                "Unbanned them, but couldn't create a rejoin invite — give me the "
+                "**Create Invite** permission on a public channel (or send them an invite yourself)."
+            )
 
     updated = APPEALS.set_status(
         appeal_id, "accepted" if accept else "denied", member.id, str(member)
@@ -579,11 +650,12 @@ async def _review(interaction: discord.Interaction, appeal_id: int, *, accept: b
             user = await interaction.client.fetch_user(appeal["user_id"])
         except discord.HTTPException:
             user = None
-    text = (
-        f"Your ban appeal was accepted. You have been unbanned from {guild.name}."
-        if accept
-        else "Your ban appeal was denied."
-    )
+    if accept:
+        text = f"Your ban appeal was accepted. You have been unbanned from {guild.name}."
+        if invite is not None:
+            text += f"\nRejoin here: {invite.url}"
+    else:
+        text = "Your ban appeal was denied."
     delivered = False
     if user is not None:
         try:
@@ -592,7 +664,10 @@ async def _review(interaction: discord.Interaction, appeal_id: int, *, accept: b
         except (discord.Forbidden, discord.HTTPException):
             pass
     if not delivered:
-        notes.append("Couldn't DM them — their DMs are closed.")
+        note = "Couldn't DM them — their DMs are closed."
+        if invite is not None:
+            note += f" Their unused rejoin invite: {invite.url}"
+        notes.append(note)
 
     if notes:
         try:
@@ -613,6 +688,9 @@ def register_persistent_views(bot: discord.Client) -> None:
 
 
 async def ensure_channels(guild: discord.Guild) -> None:
-    """Make sure the private #appeals and #mod-history channels exist."""
-    await utils.ensure_private_channel(guild, "appeals", "appeals")
-    await utils.ensure_private_channel(guild, "mod-history", "mod-history")
+    """Make sure the private Kaplan category and its #appeals / #mod-history exist."""
+    category = await utils.ensure_private_category(guild, sync=True)
+    await utils.ensure_private_channel(guild, "appeals", "appeals", category=category)
+    await utils.ensure_private_channel(
+        guild, "mod-history", "mod-history", category=category
+    )

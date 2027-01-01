@@ -120,6 +120,9 @@ class Moderation(commands.Cog):
                 "This command only works inside a server.", ephemeral=True
             )
             return False
+        if not utils.is_home_guild(interaction.guild):
+            await utils.deny(interaction, "This bot is private and only works in its own server.")
+            return False
         if not utils.has_access(interaction.user):
             await utils.deny_no_access(interaction)
             return False
@@ -197,7 +200,10 @@ class Moderation(commands.Cog):
             await appeals.note_dm_failed(guild, member.id, str(member))
 
         # Full details (moderator + reason) go to the private #mod-history.
-        history = await utils.ensure_private_channel(guild, "mod-history", "mod-history")
+        category = await utils.ensure_private_category(guild)
+        history = await utils.ensure_private_channel(
+            guild, "mod-history", "mod-history", category=category
+        )
         if getattr(channel, "id", None) != getattr(history, "id", None):
             await utils.send_log(guild, utils.case_embed(case, utils.BAD))
 

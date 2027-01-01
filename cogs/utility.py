@@ -1,4 +1,4 @@
-"""General utility: ping, help, serverinfo, userinfo, avatar, role, invite."""
+"""General utility: ping, help, serverinfo, userinfo, avatar, role."""
 
 from __future__ import annotations
 
@@ -28,6 +28,9 @@ class Utility(commands.Cog):
             await interaction.response.send_message(
                 "This command only works inside a server.", ephemeral=True
             )
+            return False
+        if not utils.is_home_guild(interaction.guild):
+            await utils.deny(interaction, "This bot is private and only works in its own server.")
             return False
         if not utils.has_access(interaction.user):
             await utils.deny_no_access(interaction)
@@ -79,7 +82,6 @@ class Utility(commands.Cog):
                     "`/userinfo` · member details and warnings",
                     "`/avatar` · show a member's avatar",
                     "`/role add` `/role remove` · manage member roles",
-                    "`/invite` · link to add me to another server",
                     "`/verifypanel` · post the ✅ verification panel in the verify channel",
                 ]
             ),
@@ -106,7 +108,8 @@ class Utility(commands.Cog):
             name="📨 Ban appeals",
             value=(
                 "Banned members get a DM with the reason and a blurple **Appeal** button. "
-                "Their answers land in the private **#appeals** channel with Accept / Deny buttons."
+                "Their answers land in the private **#appeals** channel with Accept / Deny "
+                "buttons. Accepting unbans them and DMs a fresh single-use invite link."
             ),
             inline=False,
         )
@@ -196,20 +199,6 @@ class Utility(commands.Cog):
         )
         embed.add_field(name="Download", value=links, inline=False)
         await interaction.response.send_message(embed=embed)
-
-    @app_commands.command(name="invite", description="Get the link to add this bot to another server.")
-    async def invite(self, interaction: discord.Interaction) -> None:
-        perms = discord.Permissions(**{name: True for name in utils.BOT_PERMISSIONS})
-        client_id = self.bot.application_id or self.bot.user.id
-        url = discord.utils.oauth_url(
-            client_id, permissions=perms, scopes=("bot", "applications.commands")
-        )
-        embed = discord.Embed(
-            title="Invite me",
-            description=f"[Click here to add **{self.bot.user.name}** to a server]({url})",
-            color=utils.ACCENT,
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ------------------------------------------------------------ /role
 

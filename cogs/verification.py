@@ -30,6 +30,9 @@ class VerifyView(discord.ui.View):
         if guild is None or not isinstance(member, discord.Member):
             await utils.deny(interaction, "This only works inside the server.")
             return
+        if not utils.is_home_guild(guild):
+            await utils.deny(interaction, "This bot is private and only works in its own server.")
+            return
 
         verified_id = config.opt_id("verification", "verified_role_id")
         unverified_id = config.opt_id("verification", "unverified_role_id")
@@ -101,6 +104,9 @@ class Verification(commands.Cog):
                 "This command only works inside a server.", ephemeral=True
             )
             return False
+        if not utils.is_home_guild(interaction.guild):
+            await utils.deny(interaction, "This bot is private and only works in its own server.")
+            return False
         if not utils.has_access(interaction.user):
             await utils.deny_no_access(interaction)
             return False
@@ -109,7 +115,7 @@ class Verification(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
         """Everyone who joins starts as Unverified."""
-        if member.bot or not self._enabled():
+        if member.bot or not self._enabled() or not utils.is_home_guild(member.guild):
             return
         role_id = config.opt_id("verification", "unverified_role_id")
         role = member.guild.get_role(role_id) if role_id else None
@@ -123,7 +129,7 @@ class Verification(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> None:
         """New channels stay hidden from Unverified, except the verify channel."""
-        if not self._enabled():
+        if not self._enabled() or not utils.is_home_guild(channel.guild):
             return
         unverified_id = config.opt_id("verification", "unverified_role_id")
         verify_channel_id = config.opt_id("verification", "channel_id")

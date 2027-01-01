@@ -1,19 +1,26 @@
-# Mod Bot
+# Kaplan (Market mod bot)
 
-Slash-command moderation + utility bot for Discord, built with Python and discord.py.
+Private slash-command moderation + utility bot for **Kaplan's Market**, built with Python and discord.py.
 
-## Invite it to your server
+## Private bot
 
-Open this link and pick your server:
+Only the server owner can add this bot. It ignores every server except the one set as `guild_id` (commands, AutoMod, verification, welcome, buttons), and the old `/invite` command has been removed.
 
-https://discord.com/oauth2/authorize?client_id=1587991604474413140&scope=bot+applications.commands&permissions=1099780156438
+If you ever need to invite it again, use this link (owner only once **Public Bot** is off):
+
+https://discord.com/oauth2/authorize?client_id=1587991604474413140&scope=bot+applications.commands&permissions=1099847265303
 
 That asks for: View Channels, Send Messages, Embed Links, Read Message History,
 Ban Members, Kick Members, Timeout Members, Manage Messages, Manage Roles,
-Manage Channels.
+Manage Channels, Create Invite, Change Nickname.
 
 After inviting it, drag the bot's role **above** any role it should be able to
 moderate or hand out (Server Settings → Roles).
+
+Two things only the Discord owner can do in the Developer Portal / server settings:
+
+- **Developer Portal → your app → Bot:** turn **OFF Public Bot** (so nobody else can add it) and set the bot's username to **Kaplan**.
+- **Server Settings → Roles → bot's role:** make sure **Create Invite** and **Change Nickname** are on. Rename the role to **Kaplan Bot** if the bot couldn't rename its own managed role (Discord often blocks that).
 
 ## Configure `config.json`
 
@@ -21,7 +28,7 @@ moderate or hand out (Server Settings → Roles).
 | --- | --- |
 | `token` | Bot token (already filled in locally). Never share or commit this file. On the server the token comes from the `DISCORD_TOKEN` environment variable instead. |
 | `owner_id` | Your Discord user ID. Always allowed to run every command, never moderated. |
-| `guild_id` | Your server's ID. When set, slash commands sync **instantly** on startup. |
+| `guild_id` | Your server's ID. When set, slash commands sync **instantly** on startup, and the bot ignores every other server (private bot). |
 | `mod_role_id` | **Kaplan** role ID (already filled in: `1587774026829267115`). Only members with this role can use any command, and they're exempt from AutoMod. |
 | `automod.banned_words` | Words/phrases AutoMod deletes. Whole-word, case-insensitive. |
 | `automod.block_invites` | Delete Discord invite links (default `true`). |
@@ -61,7 +68,7 @@ The bot currently runs 24/7 on Wispbyte: $0, no card, 512 MB RAM, 1 GB disk, Pyt
 2. Server → **General → GitHub**: Git Repo Address `https://github.com/itzkaplan12-jpg/mod-bot`, Git Branch `main`, **Auto Update** on. Click **Clone** on an empty server, **Pull** afterwards. The repo card reads `main · pulls on every start`.
 3. **Configuration → Startup**: leave the startup command as it is (it pulls the repo, installs `requirements.txt`, then runs `${PY_FILE}`). Docker image `Python 3.11`. Change **App.py file** (`PY_FILE`) from `main.py` to **`bot.py`**.
 4. **Configuration → Environment**: click **Create it** for `/.env`, add variable `DISCORD_TOKEN` with the bot token as its value, then **Save changes**. The bot loads `.env` automatically (`BOT_TOKEN` also works).
-5. **Logs** → **Start** (or Restart). Logs end with `Logged in as Kaplan's Market#7999`.
+5. **Logs** → **Start** (or Restart). Logs end with `Logged in as Kaplan`.
 
 ### Updating and hosted settings
 
@@ -96,7 +103,7 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
    ```
 
    When prompted, paste the bot token (the `token` value from your local `config.json`; it's hidden while typing and stored only in `/etc/modbot.env` on the VM).
-5. **Check it's up** — run `journalctl -u modbot -n 20 --no-pager`; you should see `Logged in as Kaplan's Market#7999`.
+5. **Check it's up** — run `journalctl -u modbot -n 20 --no-pager`; you should see `Logged in as Kaplan`.
 
 > **Before the 90-day free trial ends:** upgrade the billing account to a paid account (Billing → Activate/Upgrade). Google stops and deletes trial resources when the trial ends. On a paid billing account the `e2-micro` + 30 GB standard disk stays **$0/month** inside the Always Free limits (1 GB/month outbound from North America — text-only Discord traffic is far below that). Adding a budget alert under Billing → Budgets & alerts is a good safeguard.
 
@@ -139,7 +146,6 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 | `/avatar [member]` | Show a member's avatar with download links. |
 | `/role add member role` | Give a member a role. |
 | `/role remove member role` | Take a role from a member. |
-| `/invite` | Get the bot's invite link. |
 | `/verifypanel` | Post the white ✅ verification panel in the verify channel (Kaplan only). |
 
 ### Verification flow
@@ -157,11 +163,23 @@ The ✅ button is persistent — it still works after the bot restarts.
 1. `/ban` DMs the banned member a white embed: *"You were banned from Kaplan's Market"*, the reason, and a blurple **Appeal** button.
 2. Clicking **Appeal** opens a **Ban Appeal** form with three required questions (each answer needs at least 10 characters): *Why should we unban you?*, *Rule acknowledgment*, *Final-chance warning*.
 3. The answers are posted in the private **`#appeals`** channel (only you and the bot can see it) with a green **Accept** and red **Deny** button. The member's Appeal button turns grey ("Appeal submitted") and they can only appeal that ban once.
-4. **Accept** → the bot unbans them and DMs *"Your ban appeal was accepted. You have been unbanned from Kaplan's Market."* **Deny** → DMs *"Your ban appeal was denied."*
+4. **Accept** → the bot unbans them, creates a **fresh single-use invite that expires after 24 hours** (preferring `#verify-here`, so they can see it as Unverified), and DMs:
+   *"Your ban appeal was accepted. You have been unbanned from Kaplan's Market."*
+   *"Rejoin here: <invite link>"*
+   **Deny** → DMs *"Your ban appeal was denied."*
 5. Anyone who was unbanned through an appeal once before gets a **permanent, final** ban if they're banned again — the DM says so and has **no** Appeal button.
-6. If a banned member has DMs closed, a note is posted in `#appeals` so you know they never got the message.
+6. If a banned member has DMs closed, a note is posted in `#appeals` so you know they never got the message. If you accept and their DMs are closed, the bot tells you privately (ephemeral note) and includes the unused invite link so you can send it another way.
+7. If the bot is missing **Create Invite** (or no suitable public channel exists), it still unbans and DMs them, and tells you it couldn't create the rejoin link.
 
-Accept/Deny buttons keep working after the bot restarts. Both channels are created automatically on startup if missing.
+Accept/Deny buttons keep working after the bot restarts. Both private channels are created automatically on startup if missing.
+
+### Private category, branding & privacy
+
+- On startup the bot creates or repairs a private category named **Kaplan**, placed **under all other categories**, and puts `#appeals` and `#mod-history` inside it. `@everyone` (including the Kaplan role) can't see the category; only you and the bot can view and use it. Existing private channels are moved in and their old per-channel overwrites are cleared so they inherit the category's privacy. If someone changes the category's permissions or adds categories below it, the next startup fixes it.
+- Channel IDs (including the category) are remembered in `data/channels.json`, so renaming a channel or category keeps working.
+- The bot sets its server nickname to **Kaplan** and tries to rename its own managed role to **Kaplan Bot**. If it lacks **Change Nickname**, or Discord blocks a bot from editing its own role, a warning is logged and the bot carries on — rename them by hand once.
+- The bot username (**Kaplan**) and the **Public Bot** toggle are owner-only settings in the Discord Developer Portal (Bot page). At startup the bot logs a reminder if **Public Bot** is still on.
+- Outside the server set as `guild_id`, all slash commands are refused and AutoMod/verification/welcome ignore events. `/invite` was removed so nobody can grab an invite link from the bot.
 
 ### Private history channel (`#mod-history`)
 
@@ -172,6 +190,7 @@ Only you and the bot can see **`#mod-history`**. Every mod action is posted ther
 - **Only members with the Kaplan role** can use the bot. Everyone else gets
   "Only members with the **Kaplan** role can use this." The server owner (you)
   is also allowed as a safety net.
+- **Only this server** — commands, buttons and automatic moderation are refused/ignored in any other server (private bot).
 - Role hierarchy is still enforced: a Kaplan member can't act on someone whose
   highest role is at or above theirs (the owner bypasses this), and the bot
   can't act on anyone at or above its own highest role. The configured owner and
@@ -196,15 +215,15 @@ Only Kaplan members and the server owner are exempt.
 mod-bot/
 ├─ bot.py            entry point, logging, command sync, error handler
 ├─ config.py         reads config.json once
-├─ utils.py          durations, case store, hierarchy checks, private channels + history log
-├─ appeals.py        ban DMs, Appeal button/form, #appeals review, Accept/Deny
+├─ utils.py          durations, case store, hierarchy checks, private Kaplan category + channels, history log, bot branding
+├─ appeals.py        ban DMs, Appeal button/form, #appeals review, Accept/Deny + rejoin invite
 ├─ updater.py        hosted self-update: checks GitHub, pulls, restarts in place
 ├─ cogs/
 │  ├─ verification.py join auto-role, ✅ button, /verifypanel, channel hiding
 │  ├─ moderation.py  ban/kick/timeout/warn/purge/slowmode/lock
 │  ├─ automod.py     banned words, invites, mass mentions, spam
 │  ├─ welcome.py     optional join message
-│  └─ utility.py     ping/help/serverinfo/userinfo/avatar/role/invite
+│  └─ utility.py     ping/help/serverinfo/userinfo/avatar/role
 ├─ config.json       your local settings + token (keep private, not on GitHub)
 ├─ config.example.json
 ├─ deploy/
@@ -226,6 +245,8 @@ mod-bot/
   Discord to refresh the client.
 - **"Discord refused"** — the bot's role is below the target's role, or it's
   missing a permission in that channel. Move the bot's role higher.
+- **Accepted appeal says no rejoin invite** — give the bot's role **Create Invite** on a public channel (or the verify channel) and try again.
+- **Bot nickname / role didn't change** — give the bot's role **Change Nickname**, rename the username in Developer Portal → Bot, and rename the role to **Kaplan Bot** in Server Settings → Roles if Discord blocked the automatic rename.
 - **"Enable Message Content Intent"** — Developer Portal → your app → Bot →
   turn on Message Content Intent and Server Members Intent → Save.
 - **"Discord rejected the bot token"** — the token was reset or copied wrong;

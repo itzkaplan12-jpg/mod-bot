@@ -99,6 +99,21 @@ class ModBot(commands.Bot):
         guild = self.get_guild(config.opt_id("guild_id") or 0)
         if guild is not None:
             await appeals.ensure_channels(guild)
+            await utils.ensure_bot_branding(guild)
+        else:
+            logger.warning(
+                "I'm not in the server set as guild_id (%s) — check that I was invited there.",
+                config.opt_id("guild_id"),
+            )
+        try:
+            app_info = await self.application_info()
+            if app_info.bot_public:
+                logger.warning(
+                    "This bot is still public — turn OFF 'Public Bot' in the Discord "
+                    "Developer Portal (your app → Bot) so only you can add it to servers."
+                )
+        except discord.HTTPException:
+            pass
         updater.start()
 
 

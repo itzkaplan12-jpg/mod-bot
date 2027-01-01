@@ -16,7 +16,7 @@ class Welcome(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
         cfg = config.CONFIG.get("welcome", {})
-        if not cfg.get("enabled"):
+        if not cfg.get("enabled") or not utils.is_home_guild(member.guild):
             return
         channel_id = config.opt_id("welcome", "channel_id")
         if not channel_id:
