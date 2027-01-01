@@ -119,7 +119,9 @@ class Utility(commands.Cog):
             value=(
                 "Members press **Request MM** in `#req-mm` and fill out a short form. "
                 "The bot opens a private ticket in **MM Tickets**, adds both users and "
-                "pings them plus the owner. Each person can only open one ticket at a time."
+                "pings them plus the owner. Each person can only open one ticket at a time. "
+                "Members can't delete tickets — when you delete one, its transcript is "
+                "saved to the private `#mm-logs` channel."
             ),
             inline=False,
         )

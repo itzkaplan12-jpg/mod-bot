@@ -167,8 +167,10 @@ The ✅ button is persistent — it still works after the bot restarts. The star
 4. The bot posts a silver **MM Ticket** panel with the requester, other user, sale/trade and tip amount, and pings both users plus you: *"Hey @requester & @other, welcome! Please be patient for a response. @you"*. The requester gets a private link to the ticket.
 5. If the other user's name can't be found in the server, the ticket is still created with the typed name noted so you can add them manually.
 6. **One open ticket per requester:** someone who already has an open MM ticket can't open another one (the bot replies with a link to their existing ticket). They can still be the *other user* in other people's tickets. Deleting the ticket channel closes it and lets the requester open a new one.
+7. **Only you can delete tickets:** the requester and other user explicitly can't Manage Channels, Manage Roles or Manage Webhooks in the ticket, so they can't delete or unlock it (even if one of their roles normally allows it). You have Manage Channels, or can delete it as the server owner.
+8. **Transcripts (`#mm-logs`):** the bot records every ticket message (and edits) on disk as they happen, and rebuilds them from channel history after a restart. When you delete a ticket channel, the bot removes the ticket so the requester can open a new one and posts the full transcript as a silver **MM Ticket Transcript** embed plus a `.txt` file in the private **`#mm-logs`** channel (inside the private Kaplan category, only you and the bot can see it). Old open tickets are backfilled on startup.
 
-Needs **Manage Channels** (to create the category/ticket channels), plus **Send Messages**, **Embed Links**, and **Read Message History** in `#req-mm`.
+Needs **Manage Channels** (to create the category/ticket channels and repair `#mm-logs`), plus **Send Messages**, **Embed Links**, **Attach Files**, and **Read Message History** in `#req-mm`.
 
 ### Ban appeals
 
@@ -187,7 +189,7 @@ Accept/Deny buttons keep working after the bot restarts. Both private channels a
 
 ### Private category, branding & privacy
 
-- On startup the bot creates or repairs a private category named **Kaplan**, placed **under all other categories**, and puts `#appeals` and `#mod-history` inside it. `@everyone` (including the Kaplan role) can't see the category; only you and the bot can view and use it. Channels inside it are given the same private overwrites as the category, and any channel whose permissions were cleared or changed (which would make it public) is repaired on startup and whenever the bot posts a log. If someone changes the category's permissions or adds categories below it, the next startup fixes it.
+- On startup the bot creates or repairs a private category named **Kaplan**, placed **under all other categories**, and puts `#appeals`, `#mod-history` and `#mm-logs` inside it. `@everyone` (including the Kaplan role) can't see the category; only you and the bot can view and use it. Channels inside it are given the same private overwrites as the category, and any channel whose permissions were cleared or changed (which would make it public) is repaired on startup and whenever the bot posts a log. If someone changes the category's permissions or adds categories below it, the next startup fixes it.
 - Channel IDs (including the category) are remembered in `data/channels.json`, so renaming a channel or category keeps working.
 - The bot sets its server nickname to **Kaplan** and tries to rename its own managed role to **Kaplan Bot**. If it lacks **Change Nickname**, or Discord blocks a bot from editing its own role, a warning is logged and the bot carries on — rename them by hand once.
 - The bot username (**Kaplan**) and the **Public Bot** toggle are owner-only settings in the Discord Developer Portal (Bot page). At startup the bot logs a reminder if **Public Bot** is still on.

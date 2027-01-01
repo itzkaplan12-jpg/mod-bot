@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import io
 import json
 import logging
 import os
@@ -19,7 +21,12 @@ logger = logging.getLogger("modbot.mm")
 BRAND = utils.BRAND
 MM_CATEGORY_NAME = "MM Tickets"
 MM_CATEGORY_KEY = "mm_category"
+MM_LOGS_KEY = "mm-logs"
+MM_LOGS_NAME = "mm-logs"
 TICKETS_PATH = os.path.join(config.DATA_DIR, "mm_tickets.json")
+TRANSCRIPTS_DIR = os.path.join(config.DATA_DIR, "mm_transcripts")
+# channel_id -> {"channel_id", "channel_name", "info", "messages"}
+TRANSCRIPTS: dict[int, dict] = {}
 PANEL_TITLE = "Middleman Requests"
 PANEL_TEXT = (
     "All MMs are completely free of charge and tips are appreciated.\n\n"
@@ -43,6 +50,22 @@ TICKET_ALLOW = dict(
     embed_links=True,
     attach_files=True,
     add_reactions=True,
+)
+# Requesters/other users may chat in their ticket but can never delete or
+# tamper with it, even if one of their roles normally has Manage Channels.
+TICKET_DENY = dict(
+    manage_channels=False,
+    manage_roles=False,
+    manage_webhooks=False,
+)
+OWNER_ALLOW = dict(
+    view_channel=True,
+    send_messages=True,
+    embed_links=True,
+    attach_files=True,
+    read_message_history=True,
+    manage_channels=True,
+    manage_messages=True,
 )
 
 _MENTION_RE = re.compile(r"<@!?(\d+)>")
@@ -70,6 +93,344 @@ def _save_tickets(tickets: dict) -> None:
         os.replace(tmp, TICKETS_PATH)
     except OSError:
         logger.warning("Could not save MM ticket data")
+
+
+# ---------------------------------------------------------------- transcripts
+
+
+def _transcript_path(channel_id: int) -> str:
+    return os.path.join(TRANSCRIPTS_DIR, f"{int(channel_id)}.json")
+
+
+def _load_transcript(channel_id: int) -> dict:
+    cid = int(channel_id)
+    cached = TRANSCRIPTS.get(cid)
+    if cached is not None:
+        return cached
+    data = None
+    try:
+        with open(_transcript_path(cid), encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict) and isinstance(raw.get("messages"), list):
+            data = raw
+    except (OSError, json.JSONDecodeError):
+        data = None
+    if data is None:
+        data = {"channel_id": cid, "channel_name": "", "info": {}, "messages": []}
+    else:
+        data["channel_id"] = cid
+        data.setdefault("channel_name", "")
+        if not isinstance(data.get("info"), dict):
+            data["info"] = {}
+    TRANSCRIPTS[cid] = data
+    return data
+
+
+def _save_transcript(channel_id: int, data: dict) -> None:
+    path = _transcript_path(channel_id)
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(TRANSCRIPTS_DIR, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        logger.warning("Could not save MM transcript for channel %s", channel_id)
+
+
+def _remove_transcript(channel_id: int) -> None:
+    TRANSCRIPTS.pop(int(channel_id), None)
+    try:
+        os.remove(_transcript_path(channel_id))
+    except OSError:
+        pass
+
+
+def _embed_snapshot(embed) -> dict:
+    footer = getattr(embed, "footer", None)
+    fields = [
+        {
+            "name": getattr(field, "name", "") or "",
+            "value": getattr(field, "value", "") or "",
+        }
+        for field in (getattr(embed, "fields", None) or [])
+    ]
+    return {
+        "title": getattr(embed, "title", None),
+        "description": getattr(embed, "description", None),
+        "fields": fields,
+        "footer": getattr(footer, "text", None) if footer is not None else None,
+    }
+
+
+def _message_record(message) -> dict:
+    author = getattr(message, "author", None)
+    created_at = getattr(message, "created_at", None)
+    if hasattr(created_at, "isoformat"):
+        created_iso = created_at.isoformat()
+    elif created_at:
+        created_iso = str(created_at)
+    else:
+        created_iso = ""
+    attachments = [
+        {
+            "filename": str(getattr(att, "filename", "file")),
+            "url": str(getattr(att, "url", "")),
+        }
+        for att in (getattr(message, "attachments", None) or [])
+    ]
+    return {
+        "id": getattr(message, "id", None),
+        "author_id": getattr(author, "id", None),
+        "author": str(author) if author is not None else "Unknown",
+        "bot": bool(getattr(author, "bot", False)),
+        "created_at": created_iso,
+        "content": str(getattr(message, "content", "") or ""),
+        "embeds": [
+            _embed_snapshot(embed)
+            for embed in (getattr(message, "embeds", None) or [])
+        ],
+        "attachments": attachments,
+    }
+
+
+def _record_ticket_message(channel_id: int, message) -> dict:
+    data = _load_transcript(channel_id)
+    record = _message_record(message)
+    messages = data.setdefault("messages", [])
+    replaced = False
+    if record.get("id") is not None:
+        for index, existing in enumerate(messages):
+            if existing.get("id") == record["id"]:
+                messages[index] = record
+                replaced = True
+                break
+    if not replaced:
+        messages.append(record)
+    _save_transcript(channel_id, data)
+    return data
+
+
+def _init_ticket_transcript(channel, info: dict, first_message=None) -> dict:
+    cid = int(channel.id)
+    data = {
+        "channel_id": cid,
+        "channel_name": getattr(channel, "name", "") or "",
+        "info": dict(info),
+        "messages": [],
+    }
+    if first_message is not None:
+        data["messages"].append(_message_record(first_message))
+    TRANSCRIPTS[cid] = data
+    _save_transcript(cid, data)
+    return data
+
+
+def _enrich_ticket_info(guild: discord.Guild, info: dict) -> dict:
+    """Fill in requester/other usernames for tickets saved by older versions."""
+    enriched = dict(info)
+    for id_key, name_key in (
+        ("requester_id", "requester_name"),
+        ("other_id", "other_name"),
+    ):
+        if enriched.get(name_key):
+            continue
+        member_id = enriched.get(id_key)
+        if not member_id:
+            continue
+        try:
+            member = guild.get_member(int(member_id))
+        except (TypeError, ValueError):
+            member = None
+        if member is not None:
+            enriched[name_key] = str(member)
+    return enriched
+
+
+async def load_ticket_transcripts(guild: discord.Guild) -> None:
+    """Rebuild in-memory/disk transcripts for open tickets (e.g. after a restart)."""
+    tickets = _load_tickets()
+    for channel_id_text, info in tickets.items():
+        try:
+            cid = int(channel_id_text)
+        except (TypeError, ValueError):
+            continue
+        channel = guild.get_channel(cid)
+        if channel is None or not hasattr(channel, "history"):
+            continue
+        data = {
+            "channel_id": cid,
+            "channel_name": getattr(channel, "name", "") or "",
+            "info": _enrich_ticket_info(guild, info) if isinstance(info, dict) else {},
+            "messages": [],
+        }
+        try:
+            async for message in channel.history(limit=None, oldest_first=True):
+                data["messages"].append(_message_record(message))
+        except discord.HTTPException as exc:
+            logger.warning(
+                "Could not read history for MM ticket #%s: %s",
+                getattr(channel, "name", "?"),
+                exc,
+            )
+            continue
+        TRANSCRIPTS[cid] = data
+        _save_transcript(cid, data)
+
+
+def _display_time(value) -> str:
+    if not value:
+        return "?"
+    try:
+        when = dt.datetime.fromisoformat(str(value))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=dt.timezone.utc)
+        return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def build_transcript(data: dict) -> tuple[str, discord.Embed, str]:
+    """Build (text file content, summary embed, filename) for a closed ticket."""
+    info = data.get("info") or {}
+    channel_id = data.get("channel_id")
+    channel_name = data.get("channel_name") or f"mm-ticket-{channel_id}"
+    messages = data.get("messages") or []
+    closed_at = discord.utils.utcnow()
+    requester_id = info.get("requester_id")
+    requester_name = info.get("requester_name") or "Unknown"
+    other_id = info.get("other_id")
+    other_name = info.get("other_name") or "Unknown"
+
+    lines = [
+        "MM Ticket Transcript",
+        "====================",
+        f"Channel: #{channel_name} (ID: {channel_id})",
+        f"Requested by: {requester_name} (ID: {requester_id})",
+    ]
+    if other_id:
+        lines.append(f"Other user: {other_name} (ID: {other_id})")
+    else:
+        lines.append(f"Other user: {other_name} (not found in server)")
+    lines.extend(
+        [
+            f"Ticket opened: {_display_time(info.get('created_at'))}",
+            f"Transcript saved: {closed_at.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+            f"Messages: {len(messages)}",
+            "",
+            "--------------------",
+            "",
+        ]
+    )
+    for record in messages:
+        bot_tag = " [BOT]" if record.get("bot") else ""
+        lines.append(
+            f"[{_display_time(record.get('created_at'))}] "
+            f"{record.get('author') or 'Unknown'}{bot_tag} "
+            f"(ID: {record.get('author_id')})"
+        )
+        content = record.get("content") or ""
+        if content:
+            for line in str(content).splitlines():
+                lines.append(f"  {line}")
+        for att in record.get("attachments") or []:
+            lines.append(f"  [Attachment] {att.get('filename', 'file')}: {att.get('url', '')}")
+        for embed in record.get("embeds") or []:
+            if embed.get("title"):
+                lines.append(f"  [Embed] {embed['title']}")
+            if embed.get("description"):
+                for line in str(embed["description"]).splitlines():
+                    lines.append(f"  {line}")
+            for field in embed.get("fields") or []:
+                lines.append(f"  {field.get('name', '')}: {field.get('value', '')}")
+            if embed.get("footer"):
+                lines.append(f"  ({embed['footer']})")
+        if not content and not record.get("attachments") and not record.get("embeds"):
+            lines.append("  (no text)")
+        lines.append("")
+
+    embed = discord.Embed(title="MM Ticket Transcript", color=BRAND, timestamp=closed_at)
+    embed.add_field(
+        name="Ticket",
+        value=f"#{channel_name} · `{channel_id}`",
+        inline=False,
+    )
+    if requester_id:
+        embed.add_field(
+            name="Requested by",
+            value=f"<@{requester_id}> · {requester_name}",
+            inline=True,
+        )
+    else:
+        embed.add_field(name="Requested by", value=requester_name, inline=True)
+    if other_id:
+        embed.add_field(
+            name="Other user",
+            value=f"<@{other_id}> · {other_name}",
+            inline=True,
+        )
+    else:
+        embed.add_field(name="Other user", value=f"{other_name} (not found)", inline=True)
+    embed.add_field(name="Messages", value=str(len(messages)), inline=True)
+    embed.add_field(name="Transcript", value="Full transcript attached below.", inline=False)
+
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(channel_name)).strip("-")
+    safe_name = safe_name or f"ticket-{channel_id}"
+    filename = f"mm-{safe_name}-{channel_id}.txt"
+    if len(filename) > 100:
+        filename = filename[: -len(f"-{channel_id}.txt")] + f"-{channel_id}.txt"
+    return "\n".join(lines), embed, filename
+
+
+async def post_mm_transcript(guild: discord.Guild, data: dict) -> bool:
+    """Post a closed ticket's transcript into the private #mm-logs channel."""
+    logs = await ensure_mm_logs_channel(guild)
+    if logs is None:
+        logger.warning("Could not open the private #mm-logs channel to save a transcript")
+        return False
+    text, embed, filename = build_transcript(data)
+    file = discord.File(io.BytesIO(text.encode("utf-8")), filename=filename)
+    try:
+        await logs.send(
+            embed=embed,
+            file=file,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return True
+    except discord.HTTPException as exc:
+        logger.warning("Could not post an MM transcript to #mm-logs: %s", exc)
+        return False
+
+
+async def close_ticket_channel(guild: discord.Guild, channel) -> bool:
+    """Handle a deleted ticket channel: post its transcript to #mm-logs."""
+    try:
+        cid = int(channel.id)
+    except (TypeError, ValueError):
+        return False
+    tickets = _load_tickets()
+    info = tickets.pop(str(cid), None)
+    if info is not None:
+        _save_tickets(tickets)
+    if (
+        info is None
+        and cid not in TRANSCRIPTS
+        and not os.path.isfile(_transcript_path(cid))
+    ):
+        return False
+    data = _load_transcript(cid)
+    if isinstance(info, dict):
+        merged = dict(data.get("info") or {})
+        merged.update(info)
+        data["info"] = _enrich_ticket_info(guild, merged)
+    if info is None and not data.get("info") and not data.get("messages"):
+        return False
+    data["channel_id"] = cid
+    data["channel_name"] = getattr(channel, "name", None) or data.get("channel_name") or ""
+    posted = await post_mm_transcript(guild, data)
+    if posted:
+        _remove_transcript(cid)
+    return posted
 
 
 def requester_open_ticket(
@@ -258,6 +619,18 @@ async def ensure_mm_category(guild: discord.Guild) -> discord.CategoryChannel | 
     return category
 
 
+async def ensure_mm_logs_channel(
+    guild: discord.Guild,
+) -> discord.TextChannel | None:
+    """Get or create the private #mm-logs channel inside the private Kaplan category."""
+    category = await utils.ensure_private_category(guild, sync=True)
+    if category is None:
+        return None
+    return await utils.ensure_private_channel(
+        guild, MM_LOGS_KEY, MM_LOGS_NAME, category=category
+    )
+
+
 def _ticket_overwrites(
     guild: discord.Guild,
     bot_member: discord.Member,
@@ -266,10 +639,12 @@ def _ticket_overwrites(
     other: discord.Member | None,
 ) -> dict:
     overwrites = dict(utils._private_overwrites(guild, bot_member, owner))
-    allow = discord.PermissionOverwrite(**TICKET_ALLOW)
-    overwrites[requester] = allow
+    member_overwrites = discord.PermissionOverwrite(**TICKET_ALLOW, **TICKET_DENY)
+    overwrites[requester] = member_overwrites
     if other is not None and other != requester:
-        overwrites[other] = allow
+        overwrites[other] = discord.PermissionOverwrite(**TICKET_ALLOW, **TICKET_DENY)
+    if owner is not None:
+        overwrites[owner] = discord.PermissionOverwrite(**OWNER_ALLOW)
     return overwrites
 
 
@@ -437,18 +812,26 @@ class MMRequestModal(discord.ui.Modal, title="Request a Middleman"):
         embed.add_field(name="Other user", value=other_value, inline=False)
         embed.add_field(name="Sale / Trade", value=utils.short(trade, 1024), inline=False)
         embed.add_field(name="Tip", value=utils.short(tip, 1024), inline=False)
+        embed.set_footer(
+            text="Only the owner can delete this ticket — the transcript is saved to #mm-logs."
+        )
 
+        ticket_message = None
         try:
-            await channel.send(content=content, embed=embed)
+            ticket_message = await channel.send(content=content, embed=embed)
         except discord.HTTPException:
             logger.warning("Could not post the MM ticket panel in #%s", channel_name)
 
-        tickets[str(channel.id)] = {
+        info = {
             "requester_id": user.id,
+            "requester_name": str(user),
             "other_id": other.id if other is not None else None,
+            "other_name": str(other) if other is not None else other_name,
             "created_at": discord.utils.utcnow().isoformat(),
         }
+        tickets[str(channel.id)] = info
         _save_tickets(tickets)
+        _init_ticket_transcript(channel, info, ticket_message)
 
         note = ""
         if other is None:
@@ -504,6 +887,46 @@ class Middleman(commands.Cog):
         for guild in self.bot.guilds:
             if utils.is_home_guild(guild):
                 await ensure_mm_panel(guild, self.bot)
+                await ensure_mm_logs_channel(guild)
+                await load_ticket_transcripts(guild)
+
+    def _is_ticket_channel(self, channel_id: int) -> bool:
+        if int(channel_id) in TRANSCRIPTS:
+            return True
+        return str(channel_id) in _load_tickets()
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        guild = getattr(message, "guild", None)
+        if guild is None or not utils.is_home_guild(guild):
+            return
+        channel = getattr(message, "channel", None)
+        channel_id = getattr(channel, "id", None)
+        if channel_id is None or not self._is_ticket_channel(int(channel_id)):
+            return
+        _record_ticket_message(int(channel_id), message)
+
+    @commands.Cog.listener()
+    async def on_message_edit(
+        self, before: discord.Message, after: discord.Message
+    ) -> None:
+        guild = getattr(after, "guild", None)
+        if guild is None or not utils.is_home_guild(guild):
+            return
+        channel = getattr(after, "channel", None)
+        channel_id = getattr(channel, "id", None)
+        if channel_id is None or not self._is_ticket_channel(int(channel_id)):
+            return
+        _record_ticket_message(int(channel_id), after)
+
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
+        guild = getattr(channel, "guild", None)
+        if guild is None or not utils.is_home_guild(guild):
+            return
+        if getattr(channel, "id", None) is None:
+            return
+        await close_ticket_channel(guild, channel)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.guild is None:
