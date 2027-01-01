@@ -27,13 +27,40 @@ TICKETS_PATH = os.path.join(config.DATA_DIR, "mm_tickets.json")
 TRANSCRIPTS_DIR = os.path.join(config.DATA_DIR, "mm_transcripts")
 # channel_id -> {"channel_id", "channel_name", "info", "messages"}
 TRANSCRIPTS: dict[int, dict] = {}
-PANEL_TITLE = "Middleman Requests"
+PANEL_TITLE = "Middleman Service"
 PANEL_TEXT = (
     "All MMs are completely free of charge and tips are appreciated.\n\n"
+    "By requesting an MM you agree to our rules.\n\n"
     "Press **Request MM** below to open a ticket."
+)
+RULES_TITLE = "Middleman Service Rules"
+MM_RULES: tuple[str, ...] = (
+    "**All MMs are completely free.** Tips are appreciated, never required.",
+    "**Trade only through an MM ticket.** All MM messages, confirmations, proof, "
+    "and trade details must stay inside the ticket — not in DMs.",
+    "**Agree on the trade first.** Both sides must clearly agree on the item(s) "
+    "and price before starting.",
+    "**The MM holds the items first.** Nothing is released until both sides "
+    "confirm they received what was agreed.",
+    "**No fake proof, edited screenshots, or impersonating an MM.** Scammers get "
+    "banned from the server.",
+    "**Don't waste the MM's time.** Have your items/payment ready and respond in "
+    "the ticket.",
+    "**Keep ticket contents private.** Don't share or leak anything from a ticket.",
+    "**Follow the MM's instructions.** If something goes wrong, stop and wait for "
+    "the MM.",
+    "**The MM only holds the items and runs the trade.** We don't inspect or "
+    "guarantee items. Duped items, take-backs, chargebacks, scams, or any losses "
+    "are on the traders — not the MM or owner.",
+    "**No loopholes or rule-twisting.** If something is unclear, ask the MM first. "
+    "Trying to take advantage of the rules can get you banned from MM tickets or "
+    "the server.",
+    "**MM and owner decisions are final.** Breaking the rules or attempting a "
+    "scam means the punishment and any loss are on you.",
 )
 TICKET_TITLE = "MM Ticket"
 REQUEST_BUTTON_ID = "mm:request"
+RULES_BUTTON_ID = "mm:rules"
 REQ_MM_CHANNEL_NAMES = {
     "reqmm",
     "requestmm",
@@ -73,6 +100,17 @@ _MENTION_RE = re.compile(r"<@!?(\d+)>")
 
 def panel_embed() -> discord.Embed:
     return discord.Embed(title=PANEL_TITLE, description=PANEL_TEXT, color=BRAND)
+
+
+def rules_embed() -> discord.Embed:
+    lines = [f"**{index}.** {rule}" for index, rule in enumerate(MM_RULES, start=1)]
+    embed = discord.Embed(
+        title=RULES_TITLE,
+        description="\n\n".join(lines),
+        color=BRAND,
+    )
+    embed.set_footer(text="By requesting an MM you agree to these rules.")
+    return embed
 
 
 def _load_tickets() -> dict:
@@ -507,6 +545,8 @@ def _panel_is_current(message: discord.Message) -> bool:
         getattr(embed, "title", None) == PANEL_TITLE
         and getattr(embed, "description", None) == PANEL_TEXT
         and getattr(color, "value", None) == BRAND.value
+        and _has_custom_id(message, REQUEST_BUTTON_ID)
+        and _has_custom_id(message, RULES_BUTTON_ID)
     )
 
 
@@ -860,12 +900,34 @@ class MMRequestButton(discord.ui.Button):
         await interaction.response.send_modal(MMRequestModal())
 
 
+class MMRulesButton(discord.ui.Button):
+    def __init__(self) -> None:
+        super().__init__(
+            label="Rules",
+            style=discord.ButtonStyle.secondary,
+            custom_id=RULES_BUTTON_ID,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None or not isinstance(interaction.user, discord.Member):
+            await utils.deny(interaction, "This only works inside the server.")
+            return
+        if not utils.is_home_guild(guild):
+            await utils.deny(interaction, "This bot is private and only works in its own server.")
+            return
+        # Ephemeral: only the person who clicked sees it, and it disappears
+        # when they dismiss it — never sent as a DM.
+        await interaction.response.send_message(embed=rules_embed(), ephemeral=True)
+
+
 class MMRequestView(discord.ui.View):
-    """Persistent view with the Request MM button on the request panel."""
+    """Persistent view with the Request MM and Rules buttons on the service panel."""
 
     def __init__(self) -> None:
         super().__init__(timeout=None)
         self.add_item(MMRequestButton())
+        self.add_item(MMRulesButton())
 
 
 class Middleman(commands.Cog):

@@ -118,10 +118,11 @@ class Utility(commands.Cog):
             name="🤝 Middleman (MM)",
             value=(
                 "Members press **Request MM** in `#req-mm` and fill out a short form. "
-                "The bot opens a private ticket in **MM Tickets**, adds both users and "
-                "pings them plus the owner. Each person can only open one ticket at a time. "
-                "Members can't delete tickets — when you delete one, its transcript is "
-                "saved to the private `#mm-logs` channel."
+                "The **Rules** button shows the MM rules privately (ephemeral, not DMs); "
+                "requesting agrees to them. The bot opens a private ticket in **MM Tickets**, "
+                "adds both users and pings them plus the owner. Each person can only open one "
+                "ticket at a time. Members can't delete tickets — when you delete one, its "
+                "transcript is saved to the private `#mm-logs` channel."
             ),
             inline=False,
         )
