@@ -152,11 +152,11 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 
 1. A human joins → the bot automatically gives them **Unverified**.
 2. **Unverified** members only see `#verify-here`; every other channel and category denies them View Channel. New channels created later also get that deny automatically.
-3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan runs `/verifypanel` there to post the silver embed: *"To verify and access the rest of the server press ✅"* with a ✅ button.
-4. When an Unverified member clicks ✅ the bot **adds Verified** and **removes Unverified**. They lose sight of `#verify-here` and gain access to the rest of the server as a Verified member.
+3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan can run `/verifypanel` there to post the silver embed with a ✅ button: *"To verify and access the rest of the server press ✅ — Your Discord account must be at least 30 days old."* On startup the bot also checks `#verify-here` and posts a fresh panel automatically if it's missing or outdated, deleting the old bot panel.
+4. When an Unverified member clicks ✅ the bot checks their Discord account age. **Accounts younger than 30 days are refused** with a private message saying how many days are left, and they stay Unverified. Members 30 days or older get **Verified** and lose **Unverified** — they lose sight of `#verify-here` and gain access to the rest of the server.
 5. Each verification is posted in the private `#mod-history` channel.
 
-The ✅ button is persistent — it still works after the bot restarts.
+The ✅ button is persistent — it still works after the bot restarts. The startup panel check needs **Read Message History** and **Send Messages** in `#verify-here`.
 
 ### Ban appeals
 
