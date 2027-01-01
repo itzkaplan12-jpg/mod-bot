@@ -15,6 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import appeals
 import config
 import updater
 import utils
@@ -57,6 +58,7 @@ class ModBot(commands.Bot):
         for name in COGS:
             await self.load_extension(f"cogs.{name}")
         logger.info("Loaded cogs: %s", ", ".join(COGS))
+        appeals.register_persistent_views(self)
 
         guild_id = config.opt_id("guild_id")
         if guild_id:
@@ -94,6 +96,9 @@ class ModBot(commands.Bot):
                 'Tip: paste your server id into "guild_id" in config.json so '
                 "commands sync instantly."
             )
+        guild = self.get_guild(config.opt_id("guild_id") or 0)
+        if guild is not None:
+            await appeals.ensure_channels(guild)
         updater.start()
 
 

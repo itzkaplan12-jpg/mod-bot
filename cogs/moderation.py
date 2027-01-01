@@ -8,14 +8,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-import config
+import appeals
 import utils
 
 NO_REASON = "No reason given"
-
-
-def _unix(iso: str) -> int:
-    return int(dt.datetime.fromisoformat(iso).timestamp())
 
 
 async def _notify(
@@ -34,6 +30,82 @@ async def _notify(
         color=utils.WARN,
     )
     return await utils.try_dm(member, embed)
+
+
+class WarningPickerView(discord.ui.View):
+    """Dropdown listing a member's warnings so /delwarn needs no case numbers."""
+
+    def __init__(
+        self, member: discord.Member, warnings: list[dict], invoker_id: int
+    ) -> None:
+        super().__init__(timeout=180)
+        self.member = member
+        self.invoker_id = invoker_id
+        options = []
+        for case in warnings[-25:]:
+            when = dt.datetime.fromisoformat(case["created_at"])
+            reason = utils.short(case["reason"], 80) or "No reason given"
+            options.append(
+                discord.SelectOption(
+                    label=utils.short(f"{when:%b %d, %Y} · {reason}", 100),
+                    value=str(case["id"]),
+                    description=utils.short(f"Warned by {case['moderator']}", 100),
+                )
+            )
+        select = discord.ui.Select(
+            placeholder=f"Pick a warning to remove from {member}",
+            options=options,
+            min_values=1,
+            max_values=1,
+        )
+        select.callback = self._picked
+        self.select = select
+        self.add_item(select)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.invoker_id:
+            await utils.deny(interaction, "Only the staff member who ran /delwarn can use this.")
+            return False
+        return True
+
+    async def _picked(self, interaction: discord.Interaction) -> None:
+        values = (interaction.data or {}).get("values") or self.select.values
+        if not values:
+            await interaction.response.edit_message(content="No warning selected.", view=None)
+            return
+        case_id = int(values[0])
+        case = utils.STORE.get(case_id)
+        if case is None or case["type"] != "warn" or case["user_id"] != self.member.id:
+            await interaction.response.edit_message(
+                content="That warning is no longer there.", view=None
+            )
+            return
+        utils.STORE.remove(case_id)
+        await interaction.response.edit_message(
+            content=(
+                f"Removed the warning from {self.member.mention}: "
+                f"{utils.short(case['reason'], 200)}"
+            ),
+            view=None,
+        )
+        embed = discord.Embed(
+            title="Warning Removed",
+            color=utils.NEUTRAL,
+            timestamp=discord.utils.utcnow(),
+        )
+        embed.add_field(
+            name="User",
+            value=f"{case['user']} · <@{case['user_id']}>\n`{case['user_id']}`",
+            inline=False,
+        )
+        embed.add_field(name="Original moderator", value=f"<@{case['moderator_id']}>", inline=True)
+        embed.add_field(name="Removed by", value=interaction.user.mention, inline=True)
+        embed.add_field(
+            name="Original reason",
+            value=utils.short(case["reason"], 500) or "No reason given",
+            inline=False,
+        )
+        await utils.send_log(interaction.guild, embed)
 
 
 class Moderation(commands.Cog):
@@ -80,6 +152,12 @@ class Moderation(commands.Cog):
 
         reason = reason.strip() or NO_REASON
         await interaction.response.defer(ephemeral=True)
+        # Open the DM channel before the ban while we still share a server.
+        dm_channel = None
+        try:
+            dm_channel = await member.create_dm()
+        except discord.HTTPException:
+            pass
         try:
             await member.ban(
                 reason=f"{reason} (by {actor})",
@@ -93,26 +171,35 @@ class Moderation(commands.Cog):
             return
 
         case = utils.STORE.add("ban", member.id, str(member), actor.id, str(actor), reason)
-        await interaction.followup.send(
-            f"Banned **{member}** · Case `#{case['id']}`", ephemeral=True
-        )
+        await interaction.followup.send(f"Banned **{member}**", ephemeral=True)
 
         # Public "Member Banned" notice in the channel where the ban was issued,
-        # laid out like Discord's own notice (white sidebar).
+        # laid out like Discord's own notice (white sidebar) with the reason shown.
         channel = interaction.channel
         if channel is not None and hasattr(channel, "send"):
             public = utils.ban_notice_embed(
-                member, timestamp=dt.datetime.fromisoformat(case["created_at"])
+                member,
+                reason,
+                timestamp=dt.datetime.fromisoformat(case["created_at"]),
             )
             try:
                 await channel.send(embed=public)
             except discord.HTTPException:
                 pass
 
-        # Don't post the log copy twice if the log channel is this same channel.
-        if config.opt_id("log_channel_id") != getattr(channel, "id", None):
+        # DM the banned member: Appeal button, or a final notice with no button
+        # if they were already unbanned through an appeal once before.
+        permanent = appeals.APPEALS.ever_accepted(member.id)
+        delivered = await appeals.send_ban_dm(
+            dm_channel or member, guild, reason, permanent=permanent
+        )
+        if not delivered:
+            await appeals.note_dm_failed(guild, member.id, str(member))
+
+        # Full details (moderator + reason) go to the private #mod-history.
+        history = await utils.ensure_private_channel(guild, "mod-history", "mod-history")
+        if getattr(channel, "id", None) != getattr(history, "id", None):
             await utils.send_log(guild, utils.case_embed(case, utils.BAD))
-        await _notify(member, guild, "banned", reason)
 
     @app_commands.command(name="unban", description="Unban a user by their ID.")
     @app_commands.describe(
@@ -145,9 +232,7 @@ class Moderation(commands.Cog):
             return
 
         case = utils.STORE.add("unban", user.id, str(user), actor.id, str(actor), reason)
-        await interaction.followup.send(
-            f"Unbanned **{user}** · Case `#{case['id']}`", ephemeral=True
-        )
+        await interaction.followup.send(f"Unbanned **{user}**", ephemeral=True)
         await utils.send_log(guild, utils.case_embed(case, utils.GOOD))
 
     @app_commands.command(name="kick", description="Kick a member from the server.")
@@ -181,9 +266,7 @@ class Moderation(commands.Cog):
             return
 
         case = utils.STORE.add("kick", member.id, str(member), actor.id, str(actor), reason)
-        await interaction.followup.send(
-            f"Kicked **{member}** · Case `#{case['id']}`", ephemeral=True
-        )
+        await interaction.followup.send(f"Kicked **{member}**", ephemeral=True)
         await utils.send_log(guild, utils.case_embed(case, utils.BAD))
 
     # ------------------------------------------------------------ timeout
@@ -239,7 +322,7 @@ class Moderation(commands.Cog):
             "timeout", member.id, str(member), actor.id, str(actor), reason, {"duration": nice}
         )
         await interaction.followup.send(
-            f"Timed out **{member}** for **{nice}** · Case `#{case['id']}`", ephemeral=True
+            f"Timed out **{member}** for **{nice}**", ephemeral=True
         )
         await utils.send_log(guild, utils.case_embed(case, utils.WARN))
         await _notify(member, guild, "timed out", reason, nice)
@@ -277,7 +360,7 @@ class Moderation(commands.Cog):
             "untimeout", member.id, str(member), actor.id, str(actor), reason
         )
         await interaction.followup.send(
-            f"Removed timeout from **{member}** · Case `#{case['id']}`", ephemeral=True
+            f"Removed timeout from **{member}**", ephemeral=True
         )
         await utils.send_log(guild, utils.case_embed(case, utils.GOOD))
 
@@ -302,105 +385,27 @@ class Moderation(commands.Cog):
         case = utils.STORE.add("warn", member.id, str(member), actor.id, str(actor), reason)
         total = len(utils.STORE.for_user(member.id, "warn"))
         await interaction.response.send_message(
-            f"Warned **{member}** · Case `#{case['id']}` · they now have **{total}** warning(s).",
+            f"Warned **{member}** · they now have **{total}** warning(s).",
             ephemeral=True,
         )
         await utils.send_log(guild, utils.case_embed(case, utils.WARN))
         await _notify(member, guild, "warned", reason)
 
-    @app_commands.command(name="warnings", description="List a member's warnings.")
-    @app_commands.describe(member="Whose warnings to show.")
-    async def warnings(
-        self, interaction: discord.Interaction, member: discord.Member
-    ) -> None:
+    @app_commands.command(
+        name="delwarn", description="Remove one of a member's warnings (pick it from a list)."
+    )
+    @app_commands.describe(member="Whose warning to remove.")
+    async def delwarn(self, interaction: discord.Interaction, member: discord.Member) -> None:
         cases = utils.STORE.for_user(member.id, "warn")
         if not cases:
-            await interaction.response.send_message(
-                f"**{member}** has no warnings.", ephemeral=True
-            )
+            await utils.deny(interaction, f"**{member}** has no warnings.")
             return
-
-        shown = cases[-15:]
-        lines = [
-            f"`#{c['id']}` · <t:{_unix(c['created_at'])}:d> · by <@{c['moderator_id']}> · "
-            f"{utils.short(c['reason'], 120)}"
-            for c in shown
-        ]
-        embed = discord.Embed(
-            title=f"Warnings · {member}", description="\n".join(lines), color=utils.WARN
-        )
-        embed.set_footer(
-            text=f"{len(cases)} warning(s) total · showing the latest {len(shown)}"
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    @app_commands.command(name="delwarn", description="Delete a warning by its case ID.")
-    @app_commands.describe(
-        case_id="The case number shown in /warnings.",
-        reason="Why you're removing it.",
-    )
-    async def delwarn(
-        self,
-        interaction: discord.Interaction,
-        case_id: int,
-        reason: str = NO_REASON,
-    ) -> None:
-        guild = interaction.guild
-        actor = interaction.user
-        case = utils.STORE.get(case_id)
-        if case is None or case["type"] != "warn":
-            await utils.deny(interaction, f"There's no warning with case ID `#{case_id}`.")
-            return
-
-        utils.STORE.remove(case_id)
-        reason = reason.strip() or NO_REASON
-        embed = discord.Embed(
-            title=f"Warning removed · Case #{case_id}",
-            color=utils.NEUTRAL,
-            timestamp=discord.utils.utcnow(),
-        )
-        embed.add_field(name="User", value=f"<@{case['user_id']}>", inline=True)
-        embed.add_field(name="Original moderator", value=f"<@{case['moderator_id']}>", inline=True)
-        embed.add_field(name="Removed by", value=actor.mention, inline=True)
-        embed.add_field(
-            name="Original reason", value=utils.short(case["reason"], 500), inline=False
-        )
-        embed.add_field(name="Removal reason", value=reason[:500], inline=False)
+        if len(cases) > 25:
+            cases = cases[-25:]
+        view = WarningPickerView(member, cases, interaction.user.id)
         await interaction.response.send_message(
-            f"Removed warning `#{case_id}` from <@{case['user_id']}>.", ephemeral=True
+            f"Pick the warning to remove from **{member}**:", view=view, ephemeral=True
         )
-        await utils.send_log(guild, embed)
-
-    @app_commands.command(name="history", description="Show the moderation history for a member.")
-    @app_commands.describe(member="Whose history to show.")
-    async def history(
-        self, interaction: discord.Interaction, member: discord.Member
-    ) -> None:
-        cases = utils.STORE.for_user(member.id)
-        if not cases:
-            await interaction.response.send_message(
-                f"No moderation history for **{member}**.", ephemeral=True
-            )
-            return
-
-        recent = cases[-12:]
-        lines = []
-        for c in recent:
-            duration = c.get("extra", {}).get("duration")
-            kind = c["type"] + (f" ({duration})" if duration else "")
-            lines.append(
-                f"`#{c['id']}` **{kind}** · <t:{_unix(c['created_at'])}:d> · "
-                f"<@{c['moderator_id']}> · {utils.short(c['reason'], 90)}"
-            )
-        embed = discord.Embed(
-            title=f"Mod history · {member}",
-            description="\n".join(lines),
-            color=utils.ACCENT,
-        )
-        embed.set_footer(
-            text=f"{len(cases)} case(s) total · showing the latest {len(recent)}"
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ------------------------------------------------------------ channels
 
@@ -457,6 +462,15 @@ class Moderation(commands.Cog):
         else:
             text = f"Deleted **{len(deleted)}** message(s)."
         await interaction.followup.send(text, ephemeral=True)
+
+        embed = discord.Embed(
+            title="Messages Purged",
+            color=utils.NEUTRAL,
+            timestamp=discord.utils.utcnow(),
+            description=f"{channel.mention} · {text}",
+        )
+        embed.add_field(name="Moderator", value=actor.mention, inline=True)
+        await utils.send_log(guild, embed)
 
     @app_commands.command(name="slowmode", description="Set slowmode for a text channel (0 turns it off).")
     @app_commands.describe(

@@ -19,7 +19,6 @@ DEFAULTS: dict = {
     "owner_id": "",
     "guild_id": "",
     "mod_role_id": "",
-    "log_channel_id": "",
     "automod": {
         "enabled": True,
         "banned_words": [],

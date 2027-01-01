@@ -23,7 +23,6 @@ moderate or hand out (Server Settings → Roles).
 | `owner_id` | Your Discord user ID. Always allowed to run every command, never moderated. |
 | `guild_id` | Your server's ID. When set, slash commands sync **instantly** on startup. |
 | `mod_role_id` | **Kaplan** role ID (already filled in: `1587774026829267115`). Only members with this role can use any command, and they're exempt from AutoMod. |
-| `log_channel_id` | Channel ID where mod actions and AutoMod hits are logged. Leave empty to skip logging. |
 | `automod.banned_words` | Words/phrases AutoMod deletes. Whole-word, case-insensitive. |
 | `automod.block_invites` | Delete Discord invite links (default `true`). |
 | `automod.mass_mention_limit` | Delete messages pinging this many users/roles at once (`0` disables). `@everyone`/`@here` is always caught when this is > 0. |
@@ -69,7 +68,7 @@ The bot currently runs 24/7 on Wispbyte: $0, no card, 512 MB RAM, 1 GB disk, Pyt
 - Push to `main` on GitHub — the running bot checks GitHub every 2 minutes, pulls the new code, installs `requirements.txt` if it changed, and restarts itself in place. No panel Restart needed (pressing **Restart** in the panel still works and pulls on startup too). This self-update only runs on the host (no local `config.json`); local runs on your PC are never auto-updated.
 - There is no `config.json` in the repo; the hosted bot falls back to `deploy/server-config.json` (token blank). Change settings there, commit, and restart the server. The local `config.json` is only for running on your PC.
 - The token is never in the repo: it lives in the panel's `/.env` file on the server.
-- Mod cases live in `data/cases.json` on the server disk and survive restarts/updates.
+- Everything the bot saves (`data/cases.json`, `data/appeals.json`, `data/channels.json`) lives on the server disk and survives restarts/updates.
 
 ## Alternative host: Google Cloud Always Free (no check-ins)
 
@@ -111,22 +110,20 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
   - `journalctl -u modbot-update -n 20 --no-pager` — update log
   - `sudo systemctl restart modbot` — restart the bot
   - `sudo nano /etc/modbot.env` — change the token, then restart
-- Mod cases persist in `/opt/modbot/data/cases.json` across updates.
+- Mod cases and appeals persist in `/opt/modbot/data/` across updates.
 
 ## Commands
 
 ### Moderation
 | Command | What it does |
 | --- | --- |
-| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public white "Member Banned" notice in the channel styled like Discord's own (avatar, mention + username, `ID: … • time`). |
+| `/ban member [reason] [delete_days]` | Ban a member, optionally wiping their last 0–7 days of messages. Posts a public white "Member Banned" notice in the channel styled like Discord's own (avatar, mention + username, **Reason:** line, `ID: … • time`), then DMs them the ban reason with an **Appeal** button (or a final no-appeal notice if they already won an appeal once). No case numbers are shown. |
 | `/unban user [reason]` | Unban a user by ID. |
 | `/kick member [reason]` | Kick a member. |
 | `/timeout member duration [reason]` | Time out a member. Durations like `10m`, `1h`, `2d`, `1h30m` (max 28 days). |
 | `/untimeout member [reason]` | Remove a timeout. |
-| `/warn member reason` | Save a warning on the member's record (DMs them). |
-| `/warnings member` | List a member's warnings. |
-| `/delwarn case_id [reason]` | Delete a warning by case number. |
-| `/history member` | Show every mod case for a member. |
+| `/warn member reason` | Save a warning on the member's record (DMs them and logs it in `#mod-history`). |
+| `/delwarn member` | Pick one of the member's warnings from a dropdown to remove it. |
 | `/purge amount [member]` | Delete up to 1000 recent messages (or only one member's). |
 | `/slowmode seconds [channel] [reason]` | Set slowmode (0 turns it off). |
 | `/lock [channel] [reason]` | Stop `@everyone` from sending messages in a channel. |
@@ -151,9 +148,24 @@ The same repo can run on a free Google Cloud `e2-micro` VM instead. It starts on
 2. **Unverified** members only see `#verify-here`; every other channel and category denies them View Channel. New channels created later also get that deny automatically.
 3. In `#verify-here` nobody except **Kaplan** (and the bot) can send messages. Kaplan runs `/verifypanel` there to post the white embed: *"To verify and access the rest of the server press ✅"* with a ✅ button.
 4. When an Unverified member clicks ✅ the bot **adds Verified** and **removes Unverified**. They lose sight of `#verify-here` and gain access to the rest of the server as a Verified member.
-5. If `log_channel_id` is set, each verification is logged there.
+5. Each verification is posted in the private `#mod-history` channel.
 
 The ✅ button is persistent — it still works after the bot restarts.
+
+### Ban appeals
+
+1. `/ban` DMs the banned member a white embed: *"You were banned from Kaplan's Market"*, the reason, and a blurple **Appeal** button.
+2. Clicking **Appeal** opens a **Ban Appeal** form with three required questions (each answer needs at least 10 characters): *Why should we unban you?*, *Rule acknowledgment*, *Final-chance warning*.
+3. The answers are posted in the private **`#appeals`** channel (only you and the bot can see it) with a green **Accept** and red **Deny** button. The member's Appeal button turns grey ("Appeal submitted") and they can only appeal that ban once.
+4. **Accept** → the bot unbans them and DMs *"Your ban appeal was accepted. You have been unbanned from Kaplan's Market."* **Deny** → DMs *"Your ban appeal was denied."*
+5. Anyone who was unbanned through an appeal once before gets a **permanent, final** ban if they're banned again — the DM says so and has **no** Appeal button.
+6. If a banned member has DMs closed, a note is posted in `#appeals` so you know they never got the message.
+
+Accept/Deny buttons keep working after the bot restarts. Both channels are created automatically on startup if missing.
+
+### Private history channel (`#mod-history`)
+
+Only you and the bot can see **`#mod-history`**. Every mod action is posted there automatically — bans, unbans, kicks, timeouts, untimeouts, warnings, warning removals, purges, locks/unlocks, slowmode changes, verifications, AutoMod hits and appeal decisions. Each entry shows the username at the time of the action, the clickable mention (which updates if they rename) and the raw user ID, so **Ctrl+F** finds everything for a person by current name, old name or ID. There is no `/history` command — the channel replaces it.
 
 ### Who can use it
 
@@ -174,9 +186,9 @@ Runs on every message, no setup needed:
 - **Mass mentions** — at or above `mass_mention_limit` user/role pings, or any `@everyone`/`@here`.
 - **Spam** — `messages` messages within `seconds`, then removes them and applies a `timeout_seconds` timeout if possible.
 
-Violations are deleted, DMed to the author, logged to `log_channel_id`, and
-saved as an `automod` case (visible in `/history`). Only Kaplan members and the
-server owner are exempt.
+Violations are deleted, DMed to the author, and posted in the private
+`#mod-history` channel (saved as an `automod` case, searchable with Ctrl+F).
+Only Kaplan members and the server owner are exempt.
 
 ## Files
 
@@ -184,7 +196,8 @@ server owner are exempt.
 mod-bot/
 ├─ bot.py            entry point, logging, command sync, error handler
 ├─ config.py         reads config.json once
-├─ utils.py          durations, case store, hierarchy checks, mod-log helper
+├─ utils.py          durations, case store, hierarchy checks, private channels + history log
+├─ appeals.py        ban DMs, Appeal button/form, #appeals review, Accept/Deny
 ├─ updater.py        hosted self-update: checks GitHub, pulls, restarts in place
 ├─ cogs/
 │  ├─ verification.py join auto-role, ✅ button, /verifypanel, channel hiding
@@ -199,7 +212,7 @@ mod-bot/
 │  ├─ bootstrap.sh        one-time VM setup script
 │  ├─ update.sh           auto-update script (pull + restart)
 │  └─ systemd/            service + timer that keep the bot running
-├─ data/             created at runtime: cases.json (mod cases), bot.log
+├─ data/             created at runtime: cases.json, appeals.json, channels.json, bot.log
 ├─ requirements.txt
 └─ run.bat
 ```
@@ -224,4 +237,4 @@ mod-bot/
 On your PC: restart the bot. If you added or renamed a command, it re-syncs on startup
 (instant with `guild_id` set).
 
-Hosted bot: commit and push to `main` on GitHub. The VM picks the change up within a minute and restarts itself.
+Hosted bot: commit and push to `main` on GitHub. The Wispbyte bot picks the change up within about 2 minutes and restarts itself (pressing **Restart** in the panel also pulls the latest code immediately).

@@ -3,7 +3,6 @@
   "owner_id": "1470094031772979301",
   "guild_id": "1587773845090345163",
   "mod_role_id": "1587774026829267115",
-  "log_channel_id": "",
   "automod": {
     "enabled": true,
     "banned_words": [],

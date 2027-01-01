@@ -62,9 +62,7 @@ class Utility(commands.Cog):
                     "`/timeout` · time a member out (`10m`, `1h`, `2d`)",
                     "`/untimeout` · remove a timeout",
                     "`/warn` · give a member a warning",
-                    "`/warnings` · list a member's warnings",
-                    "`/delwarn` · delete a warning by case ID",
-                    "`/history` · every moderation case for a member",
+                    "`/delwarn` · remove a warning (pick it from a list)",
                     "`/purge` · bulk delete recent messages",
                     "`/slowmode` · set channel slowmode",
                     "`/lock` `/unlock` · stop or allow @everyone from talking",
@@ -99,7 +97,16 @@ class Utility(commands.Cog):
             name="🤖 AutoMod",
             value=(
                 "Runs automatically on every message: banned words, invite links, "
-                "mass mentions and spam. Kaplan members are exempt; hits are logged like any other case."
+                "mass mentions and spam. Kaplan members are exempt; hits go to the "
+                "private **#mod-history** channel like every other mod action."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="📨 Ban appeals",
+            value=(
+                "Banned members get a DM with the reason and a blurple **Appeal** button. "
+                "Their answers land in the private **#appeals** channel with Accept / Deny buttons."
             ),
             inline=False,
         )

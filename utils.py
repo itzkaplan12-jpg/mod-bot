@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import re
 import threading
@@ -11,6 +12,8 @@ import threading
 import discord
 
 import config
+
+logger = logging.getLogger("modbot.utils")
 
 # Every embed sidebar is white, no matter what kind of event it is.
 WHITE = discord.Color(0xFFFFFF)
@@ -176,18 +179,21 @@ STORE = CaseStore(os.path.join(config.DATA_DIR, "cases.json"))
 
 
 def ban_notice_embed(
-    member: discord.abc.User, timestamp: dt.datetime | None = None
+    member: discord.abc.User,
+    reason: str | None = None,
+    timestamp: dt.datetime | None = None,
 ) -> discord.Embed:
     """Public ban notice laid out like Discord's own "Member Banned" box.
 
     White sidebar (per the server's embed style), author line with the user's
-    avatar, mention + username as the text, big avatar on the right, and the
-    footer reads "ID: <id> • <time>" thanks to the embed timestamp.
+    avatar, mention + username + reason as the text, big avatar on the right,
+    and the footer reads "ID: <id> • <time>" thanks to the embed timestamp.
     """
     avatar = member.display_avatar.url
+    reason_text = short(reason, 500) if reason else "No reason given"
     embed = discord.Embed(
         color=WHITE,
-        description=f"<@{member.id}> {member.name}",
+        description=f"<@{member.id}> {member.name}\n**Reason:** {reason_text}",
         timestamp=timestamp or dt.datetime.now(dt.timezone.utc),
     )
     embed.set_author(name="Member Banned", icon_url=avatar)
@@ -196,18 +202,33 @@ def ban_notice_embed(
     return embed
 
 
+CASE_TITLES = {
+    "ban": "Member Banned",
+    "unban": "Member Unbanned",
+    "kick": "Member Kicked",
+    "timeout": "Member Timed Out",
+    "untimeout": "Timeout Removed",
+    "warn": "Warning",
+    "automod": "AutoMod",
+    "appeal_denied": "Ban Appeal Denied",
+}
+
+
 def case_embed(
     case: dict, color: discord.Color, title: str | None = None
 ) -> discord.Embed:
+    """Embed for the private #mod-history channel (never shows case numbers)."""
     embed = discord.Embed(
-        title=title or f"{case['type'].capitalize()} · Case #{case['id']}",
+        title=title or CASE_TITLES.get(case["type"], case["type"].capitalize()),
         color=color,
         timestamp=dt.datetime.fromisoformat(case["created_at"]),
     )
+    # Store the username at the time of the action next to the permanent
+    # mention + ID, so searching by an old name or by ID both find it.
     embed.add_field(
         name="User",
-        value=f"<@{case['user_id']}> (`{case['user_id']}`)",
-        inline=True,
+        value=f"{case['user']} · <@{case['user_id']}>\n`{case['user_id']}`",
+        inline=False,
     )
     embed.add_field(name="Moderator", value=f"<@{case['moderator_id']}>", inline=True)
     duration = case.get("extra", {}).get("duration")
@@ -273,15 +294,104 @@ def hierarchy_problem(
 
 # ---------------------------------------------------------------- logging
 
+CHANNELS_PATH = os.path.join(config.DATA_DIR, "channels.json")
+
+
+def _load_channel_ids() -> dict:
+    try:
+        with open(CHANNELS_PATH, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_channel_ids(data: dict) -> None:
+    tmp = CHANNELS_PATH + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp, CHANNELS_PATH)
+    except OSError:
+        logger.warning("Could not save channel IDs")
+
+
+async def ensure_private_channel(
+    guild: discord.Guild, key: str, name: str
+) -> discord.TextChannel | None:
+    """Get or create a text channel only the owner and the bot can see.
+
+    Channel IDs are remembered in data/channels.json, so renaming the channel
+    keeps working and the tracked repo config never changes at runtime.
+    """
+    ids = _load_channel_ids()
+    saved = ids.get(key)
+    if isinstance(saved, int) or (isinstance(saved, str) and saved.isdigit()):
+        channel = guild.get_channel(int(saved))
+        if isinstance(channel, discord.TextChannel):
+            return channel
+
+    bot_member = guild.me
+    if bot_member is None:
+        return None
+
+    existing = discord.utils.get(guild.text_channels, name=name)
+    owner_id = config.opt_id("owner_id") or guild.owner_id
+    owner = guild.get_member(owner_id)
+    if owner is None:
+        try:
+            owner = await guild.fetch_member(owner_id)
+        except discord.HTTPException:
+            owner = None
+
+    overwrites: dict = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        bot_member: discord.PermissionOverwrite(
+            view_channel=True,
+            send_messages=True,
+            embed_links=True,
+            attach_files=True,
+            read_message_history=True,
+        ),
+    }
+    if owner is not None:
+        overwrites[owner] = discord.PermissionOverwrite(
+            view_channel=True,
+            send_messages=True,
+            embed_links=True,
+            attach_files=True,
+            read_message_history=True,
+        )
+
+    if existing is not None:
+        channel = existing
+        try:
+            await channel.edit(
+                overwrites=overwrites,
+                reason=f"Keep #{name} private to the owner and the bot",
+            )
+        except discord.HTTPException:
+            logger.warning("Could not update permissions on #%s", name)
+    else:
+        try:
+            channel = await guild.create_text_channel(
+                name, overwrites=overwrites, reason="Private owner + bot channel"
+            )
+        except discord.HTTPException as exc:
+            logger.warning("Could not create private #%s: %s", name, exc)
+            return None
+
+    ids[key] = channel.id
+    _save_channel_ids(ids)
+    return channel
+
+
 async def send_log(guild: discord.Guild, embed: discord.Embed) -> None:
-    """Post an embed to the configured mod-log channel, if there is one."""
-    channel_id = config.opt_id("log_channel_id")
-    if not channel_id:
-        return
-    channel = guild.get_channel(channel_id)
-    if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+    """Post an embed to the private #mod-history channel."""
+    channel = await ensure_private_channel(guild, "mod-history", "mod-history")
+    if channel is None:
         return
     try:
         await channel.send(embed=embed)
     except discord.HTTPException:
-        pass
+        logger.warning("Could not post to #mod-history")

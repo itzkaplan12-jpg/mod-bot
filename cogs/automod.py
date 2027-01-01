@@ -92,7 +92,7 @@ class AutoMod(commands.Cog):
             self.bot.user.name,
             f"Deleted message: {reason}",
         )
-        embed = utils.case_embed(case, utils.WARN, title=f"AutoMod · Case #{case['id']}")
+        embed = utils.case_embed(case, utils.WARN, title="AutoMod · Message Deleted")
         embed.add_field(name="Channel", value=message.channel.mention, inline=True)
         snippet = utils.short(message.content, 500)
         if snippet:
@@ -160,7 +160,7 @@ class AutoMod(commands.Cog):
         case = utils.STORE.add(
             "automod", author.id, str(author), self.bot.user.id, self.bot.user.name, summary
         )
-        embed = utils.case_embed(case, utils.BAD, title=f"AutoMod · Spam · Case #{case['id']}")
+        embed = utils.case_embed(case, utils.BAD, title="AutoMod · Spam")
         embed.add_field(name="Channel", value=message.channel.mention, inline=True)
         if timeout_text:
             embed.add_field(name="Timeout", value=timeout_text, inline=True)
