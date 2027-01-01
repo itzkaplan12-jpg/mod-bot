@@ -812,9 +812,6 @@ class MMRequestModal(discord.ui.Modal, title="Request a Middleman"):
         embed.add_field(name="Other user", value=other_value, inline=False)
         embed.add_field(name="Sale / Trade", value=utils.short(trade, 1024), inline=False)
         embed.add_field(name="Tip", value=utils.short(tip, 1024), inline=False)
-        embed.set_footer(
-            text="Only the owner can delete this ticket — the transcript is saved to #mm-logs."
-        )
 
         ticket_message = None
         try:
