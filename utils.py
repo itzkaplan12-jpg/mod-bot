@@ -453,11 +453,17 @@ async def ensure_private_channel(
         return channel
 
     if category is not None:
+        # Discord doesn't inherit category permissions dynamically: a channel
+        # is private only while its own overwrites match the category's. Give
+        # it the category's private overwrites explicitly and repair it if it
+        # was desynced or cleared (which would make it public).
+        private_overwrites = dict(category.overwrites)
         if channel is None:
             try:
                 channel = await guild.create_text_channel(
                     name,
                     category=category,
+                    overwrites=private_overwrites,
                     reason="Private owner + bot channel",
                 )
             except discord.HTTPException as exc:
@@ -467,14 +473,12 @@ async def ensure_private_channel(
             edit_kwargs: dict = {}
             if channel.category_id != category.id:
                 edit_kwargs["category"] = category
-            if channel.overwrites:
-                # Drop old channel-specific overwrites so it inherits the
-                # private category's permissions instead.
-                edit_kwargs["overwrites"] = {}
+            if not _overwrites_match(channel.overwrites, private_overwrites):
+                edit_kwargs["overwrites"] = private_overwrites
             if edit_kwargs:
                 try:
                     await channel.edit(
-                        reason=f"Move #{name} into the private {category.name} category",
+                        reason=f"Keep #{name} private in the {category.name} category",
                         **edit_kwargs,
                     )
                 except discord.HTTPException:
